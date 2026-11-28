@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PEAR 中 vLLM 到底输出什么？</title>
+<style>
+  :root{
+    --bg:#f6f5f2; --panel:#fff; --ink:#26251f; --muted:#77756d;
+    --blue:#2e5bff; --teal:#0fb9a8; --coral:#ff6b5b; --amber:#ffb020;
+    --line:#dcd9d0; --soft:#f0eee8; --navy:#1e2a5a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); line-height:1.6; padding:28px;
+  }
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:28px;margin-bottom:8px}
+  h2{font-size:20px;margin-bottom:10px}
+  .sub{color:var(--muted);font-size:14px;margin-bottom:20px}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:18px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.03)
+  }
+  .key{
+    border-left:5px solid var(--teal);background:#fff;border-radius:10px;
+    padding:14px 16px;margin-bottom:16px
+  }
+  .formula,.codebox{
+    font-family:Consolas,"Liberation Mono",monospace;background:var(--navy);color:#fff;
+    padding:12px 14px;border-radius:10px;font-size:13px;margin-top:10px;line-height:1.7;
+    white-space:pre-wrap;word-break:break-word
+  }
+  .packet{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px
+  }
+  .packet-card{
+    background:#ffffff;border:1px solid #bfc6d6;border-radius:12px;padding:14px
+  }
+  .packet-card h3{font-size:14px;margin-bottom:8px;color:var(--blue)}
+  .packet-card ul{margin-left:18px;font-size:14px}
+  .packet-card li{margin:5px 0;color:#1a1a1a;font-weight:600}
+  .matrix-scroll{overflow-x:auto;margin-top:12px}
+  .matrix-scroll table{font-size:12px;min-width:1080px}
+  .matrix-scroll th,.matrix-scroll td{padding:7px 8px}
+  .matrix-scroll th{white-space:normal}
+  .target-cell{background:#e2f7f4;color:#087a6f;font-weight:800}
+  .packet-code{
+    font-family:Consolas,monospace;font-size:12px;background:#eef2ff;
+    border:1px solid #d9dfef;border-radius:8px;padding:9px;margin-top:6px;
+    white-space:pre-wrap;word-break:break-word;color:#22305e
+  }
+  @media(max-width:850px){.packet{grid-template-columns:1fr}}
+  .flow{
+    display:grid;grid-template-columns:repeat(7,1fr);gap:8px;
+    font-size:12px;color:var(--muted);margin:14px 0
+  }
+  .flow div{
+    background:#faf9f5;border:1px solid var(--line);border-radius:9px;
+    padding:10px;text-align:center
+  }
+  .flow div.hot{background:#eef2ff;border-color:var(--blue);color:#223eaa;font-weight:700}
+  .flow div.vllm{background:#e2f7f4;border-color:var(--teal);color:#087a6f;font-weight:700}
+  .flow div.train{background:#fff1ec;border-color:var(--coral);color:#a33b2b;font-weight:700}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .copybox{
+    border:1px solid var(--line);background:#fbfaf7;border-radius:12px;padding:14px
+  }
+  .copybox h3{font-size:15px;margin-bottom:8px}
+  .vllm{color:var(--teal)}
+  .trainer{color:var(--coral)}
+  .blue{color:var(--blue)}
+  .warn{color:var(--coral);font-weight:700}
+  .good{color:var(--teal);font-weight:700}
+  .note{font-size:13px;color:var(--muted)}
+  code{font-family:Consolas,monospace;background:#dfe6fa;color:#172b70;border:1px solid #c8d3f2;padding:2px 5px;border-radius:5px}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{border:1px solid var(--line);padding:8px 9px;text-align:left;vertical-align:top}
+  th{background:#eef2ff;color:#233eaa;font-weight:700;white-space:nowrap}
+  td.pos{color:var(--teal);font-weight:700}
+  td.neg{color:var(--coral);font-weight:700}
+  .tok{
+    font-family:Consolas,monospace;background:#eef2ff;color:#263a8a;
+    border:1px solid #cfd6ff;border-radius:7px;padding:5px 8px;display:inline-block;margin:3px
+  }
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+  button{
+    border:1px solid var(--line);background:#fff;border-radius:9px;
+    padding:7px 12px;font-size:12px;cursor:pointer
+  }
+  button.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+  @media(max-width:850px){.grid2{grid-template-columns:1fr}.flow{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PEAR 中 vLLM 到底输出什么？</h1>
+  <div class="sub">核心纠偏：vLLM 输出的是采样出来的 response tokens 和 top-k 分布信息；它不是把 loss 算好，也不是把 actor 重新生成的一串 token 交给 trainer。</div>
+
+  <div class="key">
+    <b>一句话：</b>
+    vLLM 是 actor 权重的<span class="vllm">推理副本</span>，负责快速采样 tokens；
+    trainer 里的是同一套 actor 权重的<span class="trainer">训练副本</span>，负责对这些已有 tokens 重新做 forward，算出 \(\log\pi\) 并反向传播。
+  </div>
+
+  <div class="flow">
+    <div>prompt / obs</div>
+    <div class="vllm">vLLM actor 副本</div>
+    <div>response_ids</div>
+    <div>topk ids/logprobs</div>
+    <div class="train">trainer actor 副本</div>
+    <div>logπ / sc</div>
+    <div>GRPO loss</div>
+  </div>
+
+  <div class="card">
+    <h2>1. “副本”到底是什么意思？</h2>
+    <div class="grid2">
+      <div class="copybox">
+        <h3 class="vllm">vLLM actor 副本</h3>
+        <p class="note">同一套 Qwen 参数 \(\theta\) 的推理服务版本。</p>
+        <ul style="margin-left:18px;font-size:13px">
+          <li>放在 rollout GPU 上</li>
+          <li>用 PagedAttention / continuous batching 高效生成</li>
+          <li>不做梯度反传</li>
+          <li>输出 response tokens 和 top-k logprobs</li>
+          <li>通过 NCCL 接收 trainer 同步的新权重</li>
+        </ul>
+      </div>
+      <div class="copybox">
+        <h3 class="trainer">trainer actor 副本</h3>
+        <p class="note">同一套 Qwen 参数 \(\theta\) 的可训练版本。</p>
+        <ul style="margin-left:18px;font-size:13px">
+          <li>放在 trainer GPU 上</li>
+          <li>用 FSDP 管理参数和梯度</li>
+          <li>把 vLLM 生成过的 tokens 当训练目标</li>
+          <li>重新算 logits / logπ / top-k trainer probs</li>
+          <li>更新参数，再同步回 vLLM</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note" style="margin-top:12px">
+      所以不是“新增一个 actor 网络”。它是同一个策略模型的两个部署形态：
+      一个负责生成，一个负责学习。
+    </p>
+    <div class="formula">
+      vLLM weights ≈ trainer weights θ（可能有几步 staleness；PEAR 用 NCCL 同步并限制过期 group）
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. vLLM 实际吐出什么？先看完整输出包</h2>
+
+    <div class="key">
+      <b>先回答你的问题：</b>
+      那串 <code>&lt;think&gt;...```json...&lt;eos&gt;</code> 只是其中一项 <code>response_ids</code> 解码后的可读文本。
+      <span class="warn">vLLM / AgentLoop 不是只吐这一串文本</span>，还会同时带上一堆结构化字段。
+    </div>
+
+    <div class="codebox">
+vLLM / AgentLoop 完整输出包（一整包）
+{
+  response_ids:              [1001, 701, 405, ..., 1542, 3021, 771, 2]
+  response_mask:             [1, 1, 1, 0, 0, 1, ..., 1]
+  response_logprobs:         [-0.87, -1.21, -1.90, ...]
+
+  response_topk_ids:         [[1542, 88, 210, 7], ...]
+  response_topk_log_probs:   [[-0.868, -1.715, -2.207, -2.659], ...]
+
+  prompt_ids:                [101, 102, 103, ...]
+  num_turns:                 4
+
+  reward_score:              0 或 1
+  reward_extra_info:         {
+    success: 1,
+    done: 1,
+    end_reason: ENV
+  }
+
+  metrics:                   {生成耗时, 工具次数, ...}
+  image_data / multi_modal_inputs: 可选
+}
+    </div>
+
+    <div class="key" style="margin-top:14px">
+      <b>对，<code>1542 / 701 / 405 / ...</code> 是 token id。</b>
+      拿这些整数去 tokenizer 的 <code>id_to_token</code> 词表查，就能得到真正的 token 字符串。
+      同一个 token id 也可以拿去 embedding table 查向量，给模型 forward 用。
+      <div class="formula">
+token id 1542
+  ├─ tokenizer.id_to_token[1542] → "\"arm\""        给人看的 token 字符串
+  └─ embedding_table[1542]       → vector [d_model] 给模型计算用的向量
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>response_ids 中的 id</th><th>tokenizer 查出来的 token 字符串</th><th>直观含义</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>1001</th><td><code>&lt;think&gt;</code></td><td>开始思考</td></tr>
+          <tr><th>701</th><td><code>Red</code></td><td>推理文本里的词</td></tr>
+          <tr><th>405</th><td><code>block</code></td><td>推理文本里的词</td></tr>
+          <tr><th>1542</th><td><code>"arm"</code></td><td>JSON action 的 arm 字段</td></tr>
+          <tr><th>3021</th><td><code>0.12</code></td><td>arm 数组第 1 个数字</td></tr>
+          <tr><th>771</th><td><code>"gripper"</code></td><td>JSON action 的 gripper 字段</td></tr>
+          <tr><th>2</th><td><code>&lt;eos&gt;</code></td><td>生成结束</td></tr>
+          <tr><th>88</th><td><code>"JSON"</code></td><td>top-k 候选，本页未在 response 中选它</td></tr>
+          <tr><th>210</th><td><code>"object"</code></td><td>top-k 候选，本页未在 response 中选它</td></tr>
+          <tr><th>7</th><td><code>"think"</code></td><td>top-k 候选，本页未在 response 中选它</td></tr>
+        </tbody>
+      </table>
+
+      <p class="note" style="margin-top:10px">
+        <span class="good">对应关系说明：</span>
+        本页所有 id 都用同一套示意映射。<code>1001 / 701 / 405 / 1542 / 3021 / 771 / 2</code> 是实际出现在 <code>response_ids</code> 里的 token；
+        <code>88 / 210 / 7</code> 只出现在 <code>response_topk_ids</code> 的候选里，表示“当时 top-k 里还有这些选择，但 sampler 没选它们”。
+      </p>
+
+      <p class="note" style="margin-top:10px">
+        注意：这里的 id→token 映射是本页为了讲解构造的示意表。真实 Qwen tokenizer 里，某个 id 具体对应哪个字符串，要查该模型的 <code>tokenizer.json</code> / <code>id_to_token</code>。
+      </p>
+    </div>
+
+    <div class="key" style="margin-top:14px">
+      <b><code>response_logprobs</code> 是每个 token 的什么东西？</b><br />
+      它是 vLLM 生成每个 response token 时，给“实际被采样到的那个 token”的 log probability。
+      <div class="formula">
+response_logprobs[t] = log p_vLLM(y_t | context_t)
+
+y_t = 这个位置真正采样出来的 token
+context_t = 生成它之前的上下文
+      </div>
+
+      <table>
+        <thead>
+          <tr><th>位置</th><th>实际 token</th><th>vLLM 采样概率 p</th><th>response_logprobs</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>t9</th><td><code>"arm"</code></td><td>0.42</td><td><code>log(0.42) ≈ -0.868</code></td></tr>
+          <tr><th>t12</th><td><code>0.12</code></td><td>0.31</td><td><code>log(0.31) ≈ -1.171</code></td></tr>
+          <tr><th>t23</th><td><code>&lt;eos&gt;</code></td><td>0.67</td><td><code>log(0.67) ≈ -0.401</code></td></tr>
+        </tbody>
+      </table>
+
+      <p class="note" style="margin-top:10px">
+        概率越大，logprob 越接近 0；概率越小，logprob 越负。
+        它表示“这个 token 当时有多大概率被 sampler 选中”。
+      </p>
+
+      <table>
+        <thead>
+          <tr><th>字段</th><th>形状</th><th>表示什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><th><code>response_logprobs</code></th><td><code>[R]</code></td><td>每个位置实际采样 token 的 logprob</td></tr>
+          <tr><th><code>response_topk_log_probs</code></th><td><code>[R,32]</code></td><td>每个位置 top-32 候选 token 的 logprob</td></tr>
+        </tbody>
+      </table>
+
+      <p class="note" style="margin-top:10px">
+        <span class="warn">注意：</span>训练主 loss 里的 <code>logπ</code> 通常不是直接拿这个 <code>response_logprobs</code>，
+        而是 trainer actor 重新 forward 计算出来的，因为 trainer 需要梯度和当前 actor 参数下的概率。
+      </p>
+    </div>
+
+    <p class="note" style="margin-top:12px">
+      下面是把上面的输出包拆成四组后的可读版：
+    </p>
+
+    <div class="packet">
+      <div class="packet-card">
+        <h3>① 生成出来的 token 序列</h3>
+        <ul>
+          <li><code>response_ids</code>：真正采样出的 token id 序列</li>
+          <li><code>response_mask</code>：哪些是模型生成，哪些是注入 observation</li>
+          <li><code>response_logprobs</code>：每个生成 token 的记录用 logprob</li>
+        </ul>
+        <div class="packet-code">response_ids = [1001, 701, 405, ..., 1542, 3021, 771, 2]
+response_mask = [1, 1, 1, 0, 0, 1, ..., 1]
+response_logprobs = [-0.87, -1.21, -1.90, ...]</div>
+      </div>
+
+      <div class="packet-card">
+        <h3>② sampler 的 top-k 分布信息</h3>
+        <ul>
+          <li><code>response_topk_ids</code>：每个位置的 top-k 候选 token id</li>
+          <li><code>response_topk_log_probs</code>：这些候选的 log 概率</li>
+        </ul>
+        <div class="packet-code">response_topk_ids =
+  [[1542, 88, 210, 7], ...]
+
+response_topk_log_probs =
+  [[-0.868, -1.715, -2.207, -2.659], ...]</div>
+      </div>
+
+      <div class="packet-card">
+        <h3>③ 上下文与多轮信息</h3>
+        <ul>
+          <li><code>prompt_ids</code>：这一轮的上下文 token</li>
+          <li><code>num_turns</code>：发生了几轮工具交互</li>
+          <li><code>image_data / multi_modal_inputs</code>：可选多模态输入</li>
+        </ul>
+        <div class="packet-code">prompt_ids = [101, 102, 103, ...]
+num_turns = 4
+image_data / multi_modal_inputs = 可选</div>
+      </div>
+
+      <div class="packet-card">
+        <h3>④ 轨迹结果与统计</h3>
+        <ul>
+          <li><code>reward_score</code>：这条轨迹成功/失败</li>
+          <li><code>reward_extra_info</code>：success / done / end_reason</li>
+          <li><code>metrics</code>：耗时、工具次数等统计</li>
+        </ul>
+        <div class="packet-code">reward_score = 0 或 1
+reward_extra_info = {
+  success: 1,
+  done: 1,
+  end_reason: ENV
+}
+metrics = {生成耗时, 工具次数, ...}</div>
+      </div>
+    </div>
+
+    <p class="note" style="margin-top:12px">
+      下面这串只是把第 ① 组里的 <code>response_ids</code> 解码成文本后看到的样子：
+    </p>
+    <div class="codebox">&lt;think&gt; Red block is left of the bowl. Move above it, close gripper, then place into bowl. &lt;/think&gt;
+```json
+{"arm":[0.12,-0.04,0.31,0.00,0.00,0.00],"gripper":0.15}
+```&lt;eos&gt;</div>
+
+    <p class="note" style="margin-top:12px">
+      也就是说：<span class="good">文本只是 response_ids 的可读显示；完整输出包还包括 mask、top-k、logprobs、prompt ids、reward、turn 数、metrics 等。</span>
+    </p>
+
+  </div>
+
+  <div class="card">
+    <h2>4. trainer actor 拿到输出包后做什么？</h2>
+
+    <div class="key">
+      <b>先回答“输入的是刚才那一大包吗”：</b>
+      trainer 收到的是那一大包结构化输出，但<span class="warn">不是把整包都塞进模型 forward</span>。
+      其中不同字段走不同用途：
+      <code>prompt_ids + response_ids</code> 进 actor forward；
+      <code>response_mask</code> 决定哪些位置算 loss；
+      <code>response_topk_*</code> 进 Score Centering；
+      <code>reward_score</code> 进 GRPO advantage；
+      <code>metrics / reward_extra_info</code> 主要用于监控和诊断。
+    </div>
+
+    <h3 style="margin-top:14px;margin-bottom:6px;">什么叫“重新 forward”？</h3>
+    <p class="note">
+      “重新 forward”不是重新采样生成 tokens，也不是再跑一次 vLLM。
+      它是在 trainer GPU 上，用可训练的 actor 副本，把 vLLM 已经采样出来的 token 序列按 teacher forcing 再喂一遍，得到当前 actor 对这些 token 的 logits / logprob。
+    </p>
+
+    <div class="key" style="margin-top:10px">
+      <b>不是把那一整句话直接喂进去。</b>
+      那一句话只是 <code>response_ids</code> 解码后给人看的文本。
+      trainer forward 真正吃的是 token id 序列，也就是下面这些整数。
+    </div>
+
+    <div class="packet">
+      <div class="packet-card">
+        <h3>第 0 步：从输出包取 token id</h3>
+        <table>
+          <thead><tr><th>来源</th><th>token id 序列</th><th> decoded token</th></tr></thead>
+          <tbody>
+            <tr><th>prompt_ids</th><td><code>[101, 102, 103]</code></td><td>["任务:", "把红色方块", "放进蓝色碗"]</td></tr>
+            <tr><th>response_ids</th><td><code>[1001, 701, 405, 1542, 3021, 771, 2]</code></td><td>["&lt;think&gt;", "Red", "block", "\"arm\"", "0.12", "\"gripper\"", "&lt;eos&gt;"]</td></tr>
+          </tbody>
+        </table>
+        <p class="note" style="margin-top:8px">那一整句话只是 <code>response_ids</code> 解码后的样子；trainer forward 用的是整数 id，不是字符串。</p>
+      </div>
+
+      <div class="packet-card">
+        <h3>第 1 步：teacher forcing 对齐</h3>
+        <div class="packet-code">input_ids = [101, 102, 103, 1001, 701, 405, 1542, 3021, 771]
+labels    = [1001, 701, 405, 1542, 3021, 771, 2]</div>
+        <p class="note" style="margin-top:8px">输入里放 <code>prompt + response[:-1]</code>；标签是 <code>response</code> 本身。位置 t 的标签，就是该位置要预测的下一个 token。</p>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>forward 位置</th><th>模型看到的 input_ids</th><th>要预测的 label</th><th>人话解释</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>2</th><td>[101,102,103]</td><td>1001 = <code>&lt;think&gt;</code></td><td>看完任务，开始思考</td></tr>
+        <tr><th>3</th><td>[101,102,103,1001]</td><td>701 = <code>Red</code></td><td>思考里提到红色物体</td></tr>
+        <tr><th>4</th><td>[...,1001,701]</td><td>405 = <code>block</code></td><td>继续生成 block</td></tr>
+        <tr><th>5</th><td>[...,405]</td><td>1542 = <code>"arm"</code></td><td>生成 JSON 的 arm 字段</td></tr>
+        <tr><th>6</th><td>[...,1542]</td><td>3021 = <code>0.12</code></td><td>生成 arm 数组第一个数</td></tr>
+        <tr><th>7</th><td>[...,3021]</td><td>771 = <code>"gripper"</code></td><td>生成 JSON 的 gripper 字段</td></tr>
+        <tr><th>8</th><td>[...,771]</td><td>2 = <code>&lt;eos&gt;</code></td><td>生成结束</td></tr>
+      </tbody>
+    </table>
+
+    <div class="key" style="margin-top:14px">
+      <b>第 2 步：用一个数字例子看懂 logits → logπ</b><br />
+      只取上表的一个位置：模型在位置 6 看到了 <code>..., 1542 = "arm"</code>，要预测 label token <code>3021 = "0.12"</code>。
+      真实词表很大；这里为了手算，只保留 3 个候选 token。
+    </div>
+
+    <div class="packet">
+      <div class="packet-card">
+        <h3>① trainer actor 输出 logits</h3>
+        <p class="note">
+          logits 是原始分数，不是概率，也不是新 token。每个候选 token 对应一个分数。
+        </p>
+        <table>
+          <thead><tr><th>候选 token id</th><th>token 字符串</th><th>logit z</th></tr></thead>
+          <tbody>
+            <tr><th>3021</th><td><code>0.12</code> ← 实际 label</td><td><code>2.20</code></td></tr>
+            <tr><th>1542</th><td><code>"arm"</code></td><td><code>1.30</code></td></tr>
+            <tr><th>771</th><td><code>"gripper"</code></td><td><code>0.90</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="packet-card">
+        <h3>② softmax 把分数变成概率</h3>
+        <div class="formula">
+exp(2.20) = 9.025
+exp(1.30) = 3.669
+exp(0.90) = 2.460
+
+sum = 9.025 + 3.669 + 2.460 = 15.154
+
+p(0.12) = 9.025 / 15.154 ≈ 0.595
+        </div>
+      </div>
+    </div>
+
+    <div class="formula">
+logπ(3021) = log( p(0.12) )
+           = log( 0.595 )
+           ≈ −0.519
+
+等价写法：
+log_softmax(z)[3021] = z[3021] − log(sum_exp)
+                     = 2.20 − log(15.154)
+                     ≈ 2.20 − 2.718
+                     ≈ −0.519
+    </div>
+
+    <div class="key" style="margin-top:12px;margin-bottom:0">
+      <b>这个 <code>−0.519</code> 就是后面 loss 里的 <code>logπ(y_t)</code>。</b><br />
+      它不是 vLLM 当时采样用的那个 logprob，而是 trainer actor 在当前参数下，对“已经生成的 token <code>0.12</code>”重新算出的 log probability。
+    </div>
+
+    <div class="key" style="margin-top:12px;margin-bottom:0">
+      <b>第 4–5 步：</b>
+      <code>reward_score</code> 和同 group 其它轨迹一起算出 advantage <code>A</code>；
+      然后每个 token 用 <code>loss_t = −A·logπ(y_t) + A·sc_t</code> 计算 loss。
+      trainer 更新的是 actor 参数 θ，不是修改那句话本身。
+    </div>
+
+    <h3 style="margin-top:16px;margin-bottom:6px;">完整 logits 矩阵长什么样（toy 词表版）</h3>
+    <p class="note">
+      真实 Qwen 的词表 \(V\) 很大，不可能在页面里逐列写完。这里用同一批例子构造一个 toy 词表：
+      \(V=13\)，只包含本页出现过的 13 个 token。于是 logits 的完整形状是：
+      <code>[B=1, T=9, V=13]</code>。
+      每一行是“看到当前位置后，下一个 token 在 13 个候选上的分数”。
+    </p>
+
+    <div class="matrix-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>位置 t / 当前输入 token</th>
+            <th>101<br>"任务:"</th>
+            <th>102<br>"把红色方块"</th>
+            <th>103<br>"放进蓝色碗"</th>
+            <th>1001<br>"&lt;think&gt;"</th>
+            <th>701<br>"Red"</th>
+            <th>405<br>"block"</th>
+            <th>1542<br>"\"arm\""</th>
+            <th>3021<br>"0.12"</th>
+            <th>771<br>"\"gripper\""</th>
+            <th>2<br>"&lt;eos&gt;"</th>
+            <th>88<br>"JSON"</th>
+            <th>210<br>"object"</th>
+            <th>7<br>"think"</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th>0 / 101 "任务:"</th><td>-0.20</td><td>0.10</td><td>0.00</td><td>0.20</td><td>0.05</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.10</td><td>0.00</td><td>0.00</td></tr>
+          <tr><th>1 / 102 "把红色方块"</th><td>0.00</td><td>-0.10</td><td>0.30</td><td>0.15</td><td>0.00</td><td>0.10</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td></tr>
+          <tr><th>2 / 103 "放进蓝色碗"</th><td>0.00</td><td>0.00</td><td>-0.10</td><td class="target-cell">2.10</td><td>0.20</td><td>0.10</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1.20</td><td>0.20</td><td>0.80</td></tr>
+          <tr><th>3 / 1001 "&lt;think&gt;"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.10</td><td class="target-cell">1.90</td><td>0.70</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.30</td><td>1.10</td><td>0.20</td></tr>
+          <tr><th>4 / 701 "Red"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.10</td><td class="target-cell">2.30</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.60</td><td>0.40</td><td>0.10</td></tr>
+          <tr><th>5 / 405 "block"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.20</td><td>0.10</td><td>0.30</td><td class="target-cell">2.60</td><td>0.00</td><td>0.00</td><td>1.55</td><td>0.80</td><td>0.10</td></tr>
+          <tr><th>6 / 1542 "\"arm\""</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1.30</td><td class="target-cell">2.20</td><td>0.90</td><td>0.40</td><td>0.20</td><td>0.00</td></tr>
+          <tr><th>7 / 3021 "0.12"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.30</td><td>0.10</td><td class="target-cell">2.40</td><td>0.60</td><td>0.20</td><td>0.00</td></tr>
+          <tr><th>8 / 771 "\"gripper\""</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.50</td><td class="target-cell">3.00</td><td>1.00</td><td>0.10</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="note" style="margin-top:8px">
+      绿色格子是这一行真正要预测的目标 token。比如第 5 行看到 <code>block</code> 后，目标是把下一个 token 预测成 <code>"arm"</code>，所以取 <code>logits[0,5,1542]=2.60</code>。
+      对整行做 softmax，会得到一个 13 维 toy 概率分布；取目标 token 那一维再取 log，就是 <code>logπ</code>。
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>5. 8 条轨迹如何变成 loss：完整数字例子</h2>
+
+    <div class="key">
+      <b>group 的定义：</b>
+      同一个 prompt、同一个任务，独立采样 8 次，形成 8 条 trajectory / episode。
+      本例任务都是：<code>把红色方块放进蓝色碗里</code>。
+      8 条轨迹共享同一个输入 prompt，但 vLLM 每次采样出的 response 可能不同。
+    </div>
+
+    <h3 style="margin-top:14px;margin-bottom:6px;">① 8 条轨迹分别是什么？</h3>
+    <div class="matrix-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>rollout</th>
+            <th>vLLM 生成的关键 token / 文本</th>
+            <th>解析出的 action</th>
+            <th>仿真器结果</th>
+            <th>end_reason</th>
+            <th>reward</th>
+            <th>advantage A</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>R1</th>
+            <td><code>[1001,701,405,...,1542,3021,771,2]</code><br />= <code>&lt;think&gt; Red block ... "arm":[...] "gripper":... &lt;eos&gt;</code></td>
+            <td><code>arm=[0.12,-0.04,0.31,0,0,0]</code><br /><code>gripper=0.15</code></td>
+            <td><span class="good">成功：方块进入蓝碗</span></td>
+            <td><code>ENV</code></td>
+            <td><code>1</code></td>
+            <td class="pos"><code>+1.728</code></td>
+          </tr>
+          <tr>
+            <th>R2</th>
+            <td>只输出 <code>&lt;think&gt; ...</code>，没有 JSON block</td>
+            <td>无法解析</td>
+            <td><span class="warn">失败：parse error</span></td>
+            <td><code>PARSE</code></td>
+            <td><code>0</code></td>
+            <td class="neg"><code>−0.576</code></td>
+          </tr>
+          <tr>
+            <th>R3</th>
+            <td><code>{"arm":[0.25,0.02,0.30,0,0,0],"gripper":0.80}</code></td>
+            <td>夹爪张得太大</td>
+            <td><span class="warn">失败：没夹住方块，预算耗尽</span></td>
+            <td><code>BUDGET</code></td>
+            <td><code>0</code></td>
+            <td class="neg"><code>−0.576</code></td>
+          </tr>
+          <tr>
+            <th>R4</th>
+            <td><code>{"arm":[-0.10,0.00,0.30,0,0,0],"gripper":0.10}</code></td>
+            <td>向远离方块方向移动</td>
+            <td><span class="warn">失败：超时未完成</span></td>
+            <td><code>BUDGET</code></td>
+            <td><code>0</code></td>
+            <td class="neg"><code>−0.576</code></td>
+          </tr>
+          <tr>
+            <th>R5</th>
+            <td><code>[1001,701,405,...,1542,3040,771,2]</code><br />生成另一组合法 action</td>
+            <td><code>arm=[0.10,0.03,0.29,0,0,0]</code><br /><code>gripper=0.14</code></td>
+            <td><span class="good">成功：方块进入蓝碗</span></td>
+            <td><code>ENV</code></td>
+            <td><code>1</code></td>
+            <td class="pos"><code>+1.728</code></td>
+          </tr>
+          <tr>
+            <th>R6</th>
+            <td><code>{"arm":[0.12,NaN,0.31,0,0,0],"gripper":0.15}</code></td>
+            <td>含 NaN，非法</td>
+            <td><span class="warn">失败：action validation fail</span></td>
+            <td><code>PARSE</code></td>
+            <td><code>0</code></td>
+            <td class="neg"><code>−0.576</code></td>
+          </tr>
+          <tr>
+            <th>R7</th>
+            <td><code>{"arm":[0.80,0.00,0.60,0,0,0],"gripper":0.10}</code></td>
+            <td>动作幅度过大</td>
+            <td><span class="warn">失败：把碗撞开</span></td>
+            <td><code>ENV</code></td>
+            <td><code>0</code></td>
+            <td class="neg"><code>−0.576</code></td>
+          </tr>
+          <tr>
+            <th>R8</th>
+            <td>推理太长，没生成完整 JSON</td>
+            <td>无法解析</td>
+            <td><span class="warn">失败：token budget 耗尽</span></td>
+            <td><code>BUDGET</code></td>
+            <td><code>0</code></td>
+            <td class="neg"><code>−0.576</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="note" style="margin-top:8px">
+      这是教学用的具体轨迹摘要；真实 PEAR 里每条 response 会有更长的 token 序列。这里只保留影响结果的 JSON / 失败原因。
+    </p>
+
+    <h3 style="margin-top:14px;margin-bottom:6px;">② group filter：这个 group 保留</h3>
+    <div class="formula">
+8 条 reward = [1, 0, 0, 0, 1, 0, 0, 0]
+pass rate = 2 / 8 = 0.25
+
+不是全 0，也不是全 1 → 组内 reward 有方差 → 保留，进入 GRPO
+    </div>
+
+    <h3 style="margin-top:14px;margin-bottom:6px;">③ 从 8 个 reward 算 advantage</h3>
+    <div class="packet">
+      <div class="packet-card">
+        <h3>组统计</h3>
+        <div class="packet-code">mean(r) = (1+0+0+0+1+0+0+0) / 8
+        = 2 / 8 = 0.25
+
+std(r) ≈ 0.433
+ε = 0.001</div>
+      </div>
+      <div class="packet-card">
+        <h3>逐条 A</h3>
+        <div class="packet-code">A_success = (1 - 0.25) / (0.433 + 0.001)
+          ≈ +1.728
+
+A_fail = (0 - 0.25) / (0.433 + 0.001)
+       ≈ −0.576</div>
+      </div>
+    </div>
+
+    <p class="note" style="margin-top:8px">
+      所以 R1 / R5 的每个 response token 都拿到 <code>A=+1.728</code>；其余 6 条失败轨迹的每个 response token 都拿到 <code>A=−0.576</code>。
+    </p>
+
+    <h3 style="margin-top:14px;margin-bottom:6px;">④ 选中成功轨迹 R1，逐 token 算 loss</h3>
+    <div class="formula">
+loss_t = − A · logπ(y_t) + A · sc_t
+       = − 1.728 · logπ(y_t) + 1.728 · sc_t
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>token</th><th>p</th><th>logπ = log(p)</th><th>sc（示意）</th><th>计算</th><th>loss_t</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>1542 = <code>"arm"</code></th><td>0.42</td><td>−0.868</td><td>−0.063</td><td>−1.728×(−0.868)+1.728×(−0.063)</td><td><code>≈ 1.391</code></td></tr>
+        <tr><th>3021 = <code>0.12</code></th><td>0.595</td><td>−0.519</td><td>−0.010</td><td>−1.728×(−0.519)+1.728×(−0.010)</td><td><code>≈ 0.880</code></td></tr>
+        <tr><th>771 = <code>"gripper"</code></th><td>0.35</td><td>−1.050</td><td>0.005</td><td>−1.728×(−1.050)+1.728×0.005</td><td><code>≈ 1.823</code></td></tr>
+        <tr><th>2 = <code>&lt;eos&gt;</code></th><td>0.67</td><td>−0.401</td><td>0.015</td><td>−1.728×(−0.401)+1.728×0.015</td><td><code>≈ 0.719</code></td></tr>
+      </tbody>
+    </table>
+
+    <p class="note" style="margin-top:8px">
+      <code>0.12</code> 的 <code>p=0.595</code>、<code>logπ=−0.519</code> 正好沿用上面“logits → softmax → logπ”那一步的数字。其它 token 的 p 是各自位置 toy 分布的示意值。
+    </p>
+
+    <div class="formula">
+局部 4 token 平均 loss
+= (1.391 + 0.880 + 1.823 + 0.719) / 4
+≈ 1.203
+
+真实训练：对所有 response_mask=1 的 token 做 token-mean
+    </div>
+
+    <div class="key" style="margin-top:12px;margin-bottom:0">
+      <b>方向：</b>
+      R1 / R5 的 <code>A&gt;0</code>，loss 推动 actor 提高这些成功 token 的 <code>logπ</code>；
+      失败轨迹的 <code>A&lt;0</code>，loss 推动 actor 降低那些失败 token 的 <code>logπ</code>。
+      <span class="warn">所有 p / logπ / sc / loss 数值都是教学示意，不是真实 Qwen 输出。</span>
+    </div>
+  </div>
+
+  <div class="card note">
+    <b>一句话记忆：</b>
+    vLLM 负责“采样并保存这批 tokens 是什么”；trainer actor 负责“在当前参数下，这些 tokens 的概率是多少，并据此更新参数”。
+  </div>
+</div>
+
+</body>
+</html>

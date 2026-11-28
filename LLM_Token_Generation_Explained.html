@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LLM Token 自回归生成 · 图解</title>
+<style>
+  :root{
+    --bg:#f6f5f2; --panel:#fff; --ink:#26251f; --muted:#77756d;
+    --blue:#2e5bff; --teal:#0fb9a8; --coral:#ff6b5b; --amber:#ffb020;
+    --line:#dcd9d0; --soft:#f0eee8; --code:#1e2a5a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); line-height:1.6; padding:28px;
+  }
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:28px;margin-bottom:8px}
+  .sub{color:var(--muted);font-size:14px;margin-bottom:22px}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+  button{
+    border:1px solid var(--line);background:#fff;border-radius:9px;
+    padding:8px 14px;font-size:13px;cursor:pointer;color:var(--ink)
+  }
+  button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+  button:hover{transform:translateY(-1px)}
+  .step-badge{font-family:Consolas,monospace;font-size:12px;color:var(--muted)}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:18px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.03)
+  }
+  .row{display:grid;grid-template-columns:1.15fr .35fr 1fr;gap:14px;align-items:stretch}
+  .col-title{font-size:13px;font-weight:700;margin-bottom:10px;color:var(--muted);letter-spacing:.3px}
+  .context,.gen{
+    min-height:110px;border:1px dashed var(--line);border-radius:11px;padding:12px;
+    background:#fbfaf7;display:flex;gap:7px;flex-wrap:wrap;align-content:flex-start
+  }
+  .token{
+    font-family:Consolas,monospace;font-size:12px;border:1px solid #cfd6ff;
+    background:#eef2ff;color:#263a8a;border-radius:7px;padding:5px 9px
+  }
+  .token.new{background:#e2f7f4;border-color:var(--teal);color:#087a6f;font-weight:700}
+  .token.prompt{background:#f1efe8;border-color:#d9d4c8;color:#5b594f}
+  .arrowbox{display:flex;align-items:center;justify-content:center;color:var(--muted)}
+  .arrow{font-size:34px;color:var(--blue)}
+  .llm{
+    background:var(--code);color:#fff;border-radius:12px;padding:14px;text-align:center;
+    display:flex;flex-direction:column;justify-content:center
+  }
+  .llm b{font-size:15px}
+  .llm span{font-size:11px;color:#c8d2ff;margin-top:4px}
+  .dist{display:flex;flex-direction:column;gap:8px}
+  .barrow{display:grid;grid-template-columns:90px 1fr 48px;gap:8px;align-items:center;font-size:12px}
+  .barbg{height:13px;background:var(--soft);border-radius:8px;overflow:hidden}
+  .bar{height:100%;background:#b9c1d8;border-radius:8px;transition:width .25s}
+  .bar.selected{background:var(--teal)}
+  .prob{font-family:Consolas,monospace;text-align:right;color:var(--muted)}
+  .picked{
+    margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7e6;
+    border:1px solid #f0d9a8;font-size:13px
+  }
+  .picked b{color:#8a5a00}
+  .flow{
+    display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:14px;
+    font-size:12px;color:var(--muted)
+  }
+  .flow div{
+    background:#faf9f5;border:1px solid var(--line);border-radius:9px;padding:9px;text-align:center
+  }
+  .flow div.active{background:#eef2ff;border-color:var(--blue);color:#233eaa;font-weight:700}
+  .note{font-size:13px;color:var(--muted)}
+  .key{
+    background:#fff;border-left:5px solid var(--teal);border-radius:10px;padding:14px 16px;
+    font-size:14px;margin-bottom:16px
+  }
+  .formula{
+    font-family:Consolas,monospace;background:#1e2a5a;color:#fff;padding:12px 14px;
+    border-radius:10px;font-size:13px;margin-top:10px
+  }
+  code{font-family:Consolas,monospace;background:#f0eee8;padding:2px 5px;border-radius:5px}
+  .warn{color:var(--coral);font-weight:700}
+  .matrix-grid{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px
+  }
+  .matrix-card{
+    background:#fbfaf7;border:1px solid var(--line);border-radius:12px;padding:14px
+  }
+  .matrix-card h3{font-size:14px;margin-bottom:8px;color:var(--blue)}
+  .matrix-card p{font-size:13px;margin:6px 0;color:var(--muted)}
+  pre{
+    font-family:Consolas,"Liberation Mono",monospace;font-size:12px;line-height:1.5;
+    background:#eef1f8;border:1px solid #d9dfef;border-radius:9px;padding:10px;
+    overflow:auto;margin:8px 0;color:#22305e
+  }
+  @media (max-width:800px){ .matrix-grid{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>LLM 是怎么一个 token 一个 token 生成内容的？</h1>
+  <div class="sub">用“词级 token”举例。真实 tokenizer 可能把词切成子词，但机制完全一样。</div>
+
+  <div class="key">
+    <b>核心一句话：</b>
+    LLM 不是一次吐出整句话，而是每做一次 forward，只预测“下一个 token”的概率分布；采样出一个 token 后，把它追加到上下文末尾，再做下一次 forward。
+    <div class="formula">context → logits → softmax → token 概率 → 采样一个 token → 追加到 context → 重复</div>
+  </div>
+
+  <div class="toolbar">
+    <button class="primary" id="next">下一步：生成 1 个 token</button>
+    <button id="prev">上一步</button>
+    <button id="reset">重置</button>
+    <span class="step-badge" id="stepLabel"></span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <div class="col-title">① 模型当前看到的上下文 context</div>
+        <div class="context" id="context"></div>
+      </div>
+      <div class="arrowbox"><div class="arrow">→</div></div>
+      <div>
+        <div class="col-title">③ 下一个 token 的概率分布（示意）</div>
+        <div class="dist" id="dist"></div>
+        <div class="picked" id="picked"></div>
+      </div>
+    </div>
+
+    <div class="row" style="grid-template-columns:1fr; margin-top:14px;">
+      <div class="llm">
+        <b>② LLM forward：根据当前 context 输出 vocab logits，再 softmax 成概率</b>
+        <span>注意：每生成一个 token，只重新做一次 forward；不是重新训练模型。</span>
+      </div>
+    </div>
+
+    <div class="flow" id="flow">
+      <div>原始 prompt</div>
+      <div>预测下一个 token</div>
+      <div>采样一个 token</div>
+      <div>追加回 context</div>
+      <div>继续预测</div>
+    </div>
+  </div>
+
+  <div class="card note">
+    <b>和 PEAR 的关系：</b>
+    PEAR 里模型生成的不是普通段落，而是 <code>&lt;think&gt;...&lt;/think&gt;</code> 推理文本 + 最后的 JSON action。
+    但底层机制一样：这些文字和 JSON 的每个 token 都是自回归一个一个生成出来的。
+    <br />
+    强化学习更新的，就是模型在这些位置给出不同 token 的概率。
+    <span class="warn">被采样 token 的 log probability 会被 GRPO 根据 advantage 提高或降低。</span>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:20px;margin-bottom:10px;">矩阵层面：自回归到底在算什么？</h2>
+    <p class="note">
+      自回归 = 后面的 token 依赖前面已经生成的 token：
+      <code>P(y1...yT | x) = ∏ P(yt | x, y&lt;t)</code>。
+      矩阵上，就是用 causal mask 保证“不能看未来”。
+    </p>
+
+    <div class="matrix-grid">
+      <div class="matrix-card">
+        <h3>① 词表与 embedding</h3>
+        <p>假设词表只有 4 个 token：</p>
+        <p><code>0=the, 1=block, 2=in, 3=bowl</code></p>
+        <pre>
+E = [ 1   0 ]   the
+    [ 0   1 ]   block
+    [ 1   1 ]   in
+    [ 0  -1 ]   bowl
+        </pre>
+        <p>prompt = <code>the block</code>，token id = <code>[0,1]</code></p>
+        <pre>
+X = [ 1   0 ]
+    [ 0   1 ]
+        </pre>
+      </div>
+
+      <div class="matrix-card">
+        <h3>② causal mask：不许看未来</h3>
+        <pre>
+M = [ 0   -∞ ]
+    [ 0    0 ]
+        </pre>
+        <p>第 1 个位置只能看自己；第 2 个位置能看第 1 个和自己。</p>
+        <pre>
+S = X Xᵀ + M
+  = [ 1  -∞ ]
+    [ 0   1 ]
+
+A = softmax(S)
+  = [ 1     0   ]
+    [ 0.269 0.731 ]
+        </pre>
+      </div>
+
+      <div class="matrix-card">
+        <h3>③ 用最后一行预测下一个 token</h3>
+        <pre>
+H = A X
+  = [ 1     0   ]
+    [ 0.269 0.731 ]
+
+h₂ = [0.269, 0.731]
+        </pre>
+        <p>LM head：每一行是一个 token 的“打分方向”。</p>
+        <pre>
+W = [ 1   0   1   0  ]
+    [ 0   1   1  -1  ]
+        </pre>
+      </div>
+
+      <div class="matrix-card">
+        <h3>④ logits → 概率 → 采样</h3>
+        <pre>
+z = h₂ W
+  = [0.269, 0.731, 1.000, -0.462]
+
+softmax(z)
+= [0.194, 0.308, 0.404, 0.094]
+  the    block  in     bowl
+        </pre>
+        <p><b>最大概率是 <code>in</code></b>，于是采样 <code>in</code>。</p>
+        <p>下一步输入变成 <code>the block in</code>，再做一次 forward。</p>
+      </div>
+    </div>
+
+    <div class="key" style="margin-top:14px;margin-bottom:0;">
+      <b>关键点：</b>真实 LLM 的维度是几千/几万，不是 2 和 4，但矩阵流程一样：
+      <code>token ids → embedding X → causal attention → 最后的 hidden state → logits → softmax → sample</code>。
+      <br />
+      <span class="warn">注意：生成时每步只采样最后一个位置的下一个 token；不是一次输出整句话。</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const steps = [
+  {
+    context: ["Put", "the", "red", "block"],
+    candidates: [["in",0.62],["on",0.21],["to",0.10],["other",0.07]],
+    picked: "in"
+  },
+  {
+    context: ["Put", "the", "red", "block", "in"],
+    candidates: [["the",0.73],["a",0.12],["bowl",0.08],["other",0.07]],
+    picked: "the"
+  },
+  {
+    context: ["Put", "the", "red", "block", "in", "the"],
+    candidates: [["bowl",0.88],["cup",0.06],["box",0.04],["other",0.02]],
+    picked: "bowl"
+  },
+  {
+    context: ["Put", "the", "red", "block", "in", "the", "bowl"],
+    candidates: [["<eos>",0.91],["and",0.05],["too",0.02],["other",0.02]],
+    picked: "<eos>"
+  }
+];
+
+let i = 0;
+const contextEl = document.getElementById("context");
+const distEl = document.getElementById("dist");
+const pickedEl = document.getElementById("picked");
+const stepLabel = document.getElementById("stepLabel");
+const flow = document.querySelectorAll("#flow div");
+
+function render(){
+  const s = steps[i];
+  contextEl.innerHTML = "";
+  s.context.forEach((t, idx) => {
+    const el = document.createElement("span");
+    el.className = "token " + (idx < 4 ? "prompt" : "new");
+    el.textContent = t;
+    contextEl.appendChild(el);
+  });
+
+  distEl.innerHTML = "";
+  s.candidates.forEach(([tok,p]) => {
+    const row = document.createElement("div");
+    row.className = "barrow";
+    row.innerHTML = `<div>${tok === "<eos>" ? "&lt;eos&gt;" : tok}</div>
+                     <div class="barbg"><div class="bar ${tok===s.picked?"selected":""}" style="width:${p*100}%"></div></div>
+                     <div class="prob">${(p*100).toFixed(0)}%</div>`;
+    distEl.appendChild(row);
+  });
+
+  pickedEl.innerHTML = s.picked === "<eos>"
+    ? `本次采样：<b>&lt;eos&gt;</b> → 停止生成`
+    : `本次采样：<b>${s.picked}</b> → 下一步把它追加到 context 末尾`;
+
+  stepLabel.textContent = `第 ${i+1} / ${steps.length} 次 forward`;
+
+  flow.forEach((el, idx) => {
+    el.classList.toggle("active", idx === (i === steps.length-1 ? 4 : i % 4));
+  });
+}
+
+document.getElementById("next").onclick = () => {
+  if(i < steps.length-1) i++;
+  render();
+};
+document.getElementById("prev").onclick = () => {
+  if(i > 0) i--;
+  render();
+};
+document.getElementById("reset").onclick = () => {
+  i = 0;
+  render();
+};
+render();
+</script>
+</body>
+</html>

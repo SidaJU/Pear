@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GRPO Advantage 图解</title>
+<style>
+  :root{
+    --bg:#f6f5f2; --panel:#fff; --ink:#26251f; --muted:#77756d;
+    --blue:#2e5bff; --teal:#0fb9a8; --coral:#ff6b5b; --amber:#ffb020;
+    --line:#dcd9d0; --soft:#f0eee8; --navy:#1e2a5a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--ink); line-height:1.6; padding:28px;
+  }
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:28px;margin-bottom:8px}
+  .sub{color:var(--muted);font-size:14px;margin-bottom:20px}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:18px;margin-bottom:16px;box-shadow:0 1px 2px rgba(0,0,0,.03)
+  }
+  .key{
+    border-left:5px solid var(--teal);background:#fff;border-radius:10px;
+    padding:14px 16px;margin-bottom:16px
+  }
+  .formula{
+    font-family:Consolas,monospace;background:var(--navy);color:#fff;
+    padding:12px 14px;border-radius:10px;font-size:14px;margin-top:10px
+  }
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+  button{
+    border:1px solid var(--line);background:#fff;border-radius:9px;
+    padding:8px 14px;font-size:13px;cursor:pointer;color:var(--ink)
+  }
+  button.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+  button:hover{transform:translateY(-1px)}
+  .flow{
+    display:grid;grid-template-columns:repeat(6,1fr);gap:8px;
+    font-size:12px;color:var(--muted);margin-bottom:16px
+  }
+  .flow div{
+    background:#faf9f5;border:1px solid var(--line);border-radius:9px;
+    padding:10px;text-align:center
+  }
+  .flow div.hot{background:#eef2ff;border-color:var(--blue);color:#223eaa;font-weight:700}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .coltitle{font-size:13px;font-weight:700;color:var(--muted);margin-bottom:8px}
+  .rollouts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .rollout{
+    border:1px solid var(--line);border-radius:10px;padding:10px;background:#fbfaf7;
+    cursor:pointer;min-height:78px
+  }
+  .rollout.selected{border-color:var(--blue);box-shadow:0 0 0 2px rgba(46,91,255,.15)}
+  .rollout b{font-size:13px}
+  .reward{font-family:Consolas,monospace;font-size:12px;margin-top:4px}
+  .adv{font-family:Consolas,monospace;font-size:12px;margin-top:4px;font-weight:700}
+  .pos{color:var(--teal)}
+  .neg{color:var(--coral)}
+  .zero{color:var(--muted)}
+  .stats{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0
+  }
+  .stat{
+    background:#faf9f5;border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center
+  }
+  .stat b{font-family:Consolas,monospace;font-size:22px;display:block}
+  .stat span{font-size:11px;color:var(--muted)}
+  .barplot{display:flex;flex-direction:column;gap:8px}
+  .barrow{display:grid;grid-template-columns:54px 1fr 70px;gap:8px;align-items:center;font-size:12px}
+  .barbg{height:18px;background:var(--soft);border-radius:9px;position:relative;overflow:hidden}
+  .mid{position:absolute;left:50%;top:0;bottom:0;width:1px;background:#b5b1a7}
+  .bar{position:absolute;top:3px;bottom:3px;border-radius:7px}
+  .bar.p{left:50%;background:var(--teal)}
+  .bar.n{right:50%;background:var(--coral)}
+  .tokenline{
+    border:1px dashed var(--line);border-radius:12px;padding:14px;background:#fbfaf7;
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px
+  }
+  .token{
+    border-radius:10px;padding:12px 14px;min-height:58px;
+    display:flex;flex-direction:column;justify-content:center;gap:4px
+  }
+  .token.prompt{
+    grid-column:1/-1;background:#eef1f6;border:1px solid #cdd5e5;color:#4b5368;
+    font-family:Consolas,monospace;font-size:13px;font-weight:700
+  }
+  .token.gen{
+    background:#e2f7f4;border:1.5px solid var(--teal);color:#087a6f
+  }
+  .token-name{font-family:Consolas,monospace;font-size:14px;font-weight:700}
+  .token-adv{font-family:Consolas,monospace;font-size:15px;font-weight:700;margin-top:2px}
+  .token-mask{font-size:11px;color:#4f7f74}
+  .note{font-size:13px;color:var(--muted)}
+  .warn{color:var(--coral);font-weight:700}
+  .good{color:var(--teal);font-weight:700}
+  code{font-family:Consolas,monospace;background:#f0eee8;padding:2px 5px;border-radius:5px}
+  .param-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+  .param-table th,.param-table td{border:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
+  .param-table th{background:#eef2ff;color:#233eaa;font-weight:700;white-space:nowrap}
+  .param-table td code{background:#fff}
+  @media(max-width:850px){
+    .grid2{grid-template-columns:1fr}
+    .flow{grid-template-columns:repeat(3,1fr)}
+    .rollouts{grid-template-columns:repeat(2,1fr)}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GRPO Advantage 图解</h1>
+  <div class="sub">GRPO = Group Relative Policy Optimization。这里先只讲最核心的“组内相对优势”。</div>
+
+  <div class="key">
+    <b>一句话：</b>
+    GRPO 不需要 critic。它把同一个任务重复跑 8 次，用这 8 条轨迹的 reward 平均值当基线，算每条轨迹“比同组平均好多少/差多少”。
+    <div class="formula">
+      Aᵢ = (rᵢ − mean(r)) / (std(r) + ε)
+    </div>
+
+    <table class="param-table">
+      <thead>
+        <tr><th>参数</th><th>含义</th><th>直观理解</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th>r</th>
+          <td>一个 group 里 8 条轨迹的 reward 数组，例如 <code>[1,0,0,0,1,0,0,0]</code></td>
+          <td>8 次尝试的成败结果</td>
+        </tr>
+        <tr>
+          <th>rᵢ</th>
+          <td>第 i 条轨迹的 reward，成功为 1，失败为 0</td>
+          <td>这一条轨迹到底成没成</td>
+        </tr>
+        <tr>
+          <th>mean(r)</th>
+          <td>这 8 条轨迹 reward 的平均值</td>
+          <td>这个 group 的平均水平，也就是 baseline</td>
+        </tr>
+        <tr>
+          <th>std(r)</th>
+          <td>这 8 条轨迹 reward 的标准差</td>
+          <td>组内差异有多大；全 0 或全 1 时为 0，会被前面过滤</td>
+        </tr>
+        <tr>
+          <th>ε</th>
+          <td>很小的常数</td>
+          <td>防止除以 0</td>
+        </tr>
+        <tr>
+          <th>Aᵢ</th>
+          <td>第 i 条轨迹的 advantage</td>
+          <td>比组平均好就是正，差就是负</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="flow">
+    <div>同一 prompt</div>
+    <div>8 条 rollout</div>
+    <div>8 个 reward</div>
+    <div class="hot">组内标准化</div>
+    <div>8 个 advantage</div>
+    <div>广播到 response tokens</div>
+  </div>
+
+  <div class="toolbar">
+    <button class="active" data-case="mixed">例子 1：2 成功 6 失败</button>
+    <button data-case="balanced">例子 2：4 成功 4 失败</button>
+    <button data-case="hard">例子 3：1 成功 7 失败</button>
+  </div>
+
+  <div class="card">
+    <div class="grid2">
+      <div>
+        <div class="coltitle">① 一个 group：同一个任务的 8 条轨迹</div>
+        <div class="rollouts" id="rollouts"></div>
+        <div class="stats" id="stats"></div>
+      </div>
+
+      <div>
+        <div class="coltitle">② 每条轨迹的 advantage（相对同组平均）</div>
+        <div class="barplot" id="barplot"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="coltitle">③ 点击上方任意一条 rollout：看 advantage 怎么广播到 token</div>
+    <div id="selectedInfo" class="note"></div>
+    <div class="tokenline" id="tokenline"></div>
+    <p class="note" style="margin-top:10px;">
+      灰色 token 是环境 observation / prompt，<code>response_mask=0</code>，不参与训练 loss。
+      绿色 token 是模型生成的 reasoning + JSON action，<code>response_mask=1</code>，每条都拿到同一个 advantage。
+    </p>
+
+    <table class="param-table" style="margin-top:10px;">
+      <thead>
+        <tr><th>图中名字</th><th>它是什么量</th><th>说明</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>reason_1 / reason_2</th><td>推理文本里的 token 片段</td><td>示意模型 <code>&lt;think&gt;</code> 中生成的 token，不代表真实 tokenizer 的精确切分。</td></tr>
+        <tr><th>think_done</th><td>结束思考区域的 token 片段</td><td>示意 <code>&lt;/think&gt;</code> 附近的 token。</td></tr>
+        <tr><th>JSON_arm</th><td>JSON action 中 arm 字段相关 token</td><td>示意 <code>"arm":[...]</code> 这些数字/符号 token。</td></tr>
+        <tr><th>JSON_gripper</th><td>JSON action 中 gripper 字段相关 token</td><td>示意 <code>"gripper": width</code> 这些 token。</td></tr>
+        <tr><th>EOS</th><td>结束生成 token</td><td>End-of-sequence，表示模型停止继续生成。</td></tr>
+        <tr><th>A = 1.728</th><td>该条 trajectory 的 advantage</td><td>不是单个 token 的 reward；是整条轨迹算出的 advantage，被广播到每个绿色 token。</td></tr>
+        <tr><th>response_mask</th><td>训练掩码</td><td><code>0</code>=环境/提示 token，不算 loss；<code>1</code>=模型生成 token，算 loss。</td></tr>
+      </tbody>
+    </table>
+
+    <div class="formula">
+      token loss = − Aᵢ · log πθ(generated_token | context)
+    </div>
+
+    <table class="param-table" style="margin-top:10px;">
+      <thead>
+        <tr><th>符号</th><th>是什么量</th><th>怎么理解</th></tr>
+      </thead>
+      <tbody>
+        <tr><th>θ</th><td>actor LLM 的参数</td><td>训练真正被更新的是模型参数，不是直接改 token 字符串。</td></tr>
+        <tr><th>πθ</th><td>当前模型定义的 token 概率分布</td><td>给定 context，对词表所有 token 给出概率。</td></tr>
+        <tr><th>context</th><td>该 token 生成前已有的上下文</td><td>prompt + 之前已经生成的 response tokens。</td></tr>
+        <tr><th>generated_token</th><td>这条轨迹里真实采样到的那个 token</td><td>比如 <code>JSON_arm</code> 这个示意 token 片段。</td></tr>
+        <tr><th>πθ(generated_token | context)</th><td>模型给这个已生成 token 的概率 p</td><td>p 越大，说明模型越容易生成它。</td></tr>
+        <tr><th>log πθ(...)</th><td>这个概率的 log</td><td>p 大 → log p 接近 0；p 小 → log p 更负。</td></tr>
+        <tr><th>Aᵢ</th><td>这条轨迹的 advantage</td><td>由整条轨迹的 reward 算出，然后广播给这条轨迹的每个生成 token。</td></tr>
+        <tr><th>负号 −</th><td>把“最大化概率”变成“最小化 loss”</td><td>优化器做梯度下降，所以写成负号。</td></tr>
+      </tbody>
+    </table>
+
+    <div class="key" style="margin-top:14px;margin-bottom:0;">
+      <b>先纠正常见误解：</b>下面这段 <span class="warn">不是整条轨迹</span>，只是 <b>一轮生成</b>。
+      一条完整 trajectory 会在 AgentLoop 里重复很多轮：<br />
+      <code>第1轮生成 action → env.step → 新 observation → 第2轮生成 action → ... → done</code><br />
+      所以 <code>arm/gripper</code> 是某一轮输出的动作命令，不是整条任务的全部动作。完整轨迹是很多段这样的文本 + 很多次环境执行串起来的。<br /><br />
+
+      <b>具体任务：</b>机器人看到桌面图像和状态，指令是：<code>把红色方块放进蓝色碗里。</code><br />
+      下面是这条成功轨迹中，某一轮模型生成的文本。为了看懂，这里把若干真实 subword token 合并成一个“语义 token 片段”；真实 tokenizer 可能切得更细。<br /><br />
+
+      <div class="formula" style="background:#111a3a;">
+&lt;think&gt; Red block is left of the bowl. Move above it, close gripper, then place into bowl. &lt;/think&gt;<br />
+```json<br />
+{"arm":[0.12,-0.04,0.31,0.00,0.00,0.00],"gripper":0.15}<br />
+```&lt;eos&gt;
+      </div>
+
+      <table class="param-table" style="margin-top:12px;">
+        <thead>
+          <tr><th>位置</th><th>生成 token / token 片段</th><th>它在干什么</th><th>context 是什么</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>t1</th><td><code>&lt;think&gt;</code></td><td>开始思考</td><td>prompt + 图像 token + state token</td></tr>
+          <tr><th>t2</th><td><code>Red</code></td><td>识别目标物体</td><td>前面的 prompt + <code>&lt;think&gt;</code></td></tr>
+          <tr><th>t3</th><td><code>block</code></td><td>继续推理对象</td><td>prompt + t1,t2</td></tr>
+          <tr><th>t4</th><td><code>is</code></td><td>推理句子连接词</td><td>prompt + t1..t3</td></tr>
+          <tr><th>t5</th><td><code>left</code></td><td>判断空间关系</td><td>prompt + t1..t4</td></tr>
+          <tr><th>t6</th><td><code>&lt;/think&gt;</code></td><td>结束思考</td><td>prompt + t1..t5</td></tr>
+          <tr><th>t7</th><td><code>```json</code></td><td>开始 JSON action</td><td>prompt + t1..t6</td></tr>
+          <tr><th>t8</th><td><code>{</code></td><td>JSON 开始</td><td>prompt + t1..t7</td></tr>
+          <tr><th>t9</th><td><code>"arm"</code></td><td>机械臂动作字段</td><td>prompt + t1..t8</td></tr>
+          <tr><th>t10</th><td><code>:</code></td><td>字段名和值分隔</td><td>prompt + t1..t9</td></tr>
+          <tr><th>t11</th><td><code>[</code></td><td>arm 数组开始</td><td>prompt + t1..t10</td></tr>
+          <tr><th>t12</th><td><code>0.12</code></td><td>arm 第 1 维：x 位移</td><td>prompt + t1..t11</td></tr>
+          <tr><th>t13</th><td><code>-0.04</code></td><td>arm 第 2 维：y 位移</td><td>prompt + t1..t12</td></tr>
+          <tr><th>t14</th><td><code>0.31</code></td><td>arm 第 3 维：z 位移</td><td>prompt + t1..t13</td></tr>
+          <tr><th>t15</th><td><code>0.00</code></td><td>roll</td><td>prompt + t1..t14</td></tr>
+          <tr><th>t16</th><td><code>0.00</code></td><td>pitch</td><td>prompt + t1..t15</td></tr>
+          <tr><th>t17</th><td><code>0.00</code></td><td>yaw</td><td>prompt + t1..t16</td></tr>
+          <tr><th>t18</th><td><code>]</code></td><td>arm 数组结束</td><td>prompt + t1..t17</td></tr>
+          <tr><th>t19</th><td><code>"gripper"</code></td><td>夹爪字段</td><td>prompt + t1..t18</td></tr>
+          <tr><th>t20</th><td><code>0.15</code></td><td>夹爪宽度</td><td>prompt + t1..t19</td></tr>
+          <tr><th>t21</th><td><code>}</code></td><td>JSON 结束</td><td>prompt + t1..t20</td></tr>
+          <tr><th>t22</th><td><code>```</code></td><td>代码块结束</td><td>prompt + t1..t21</td></tr>
+          <tr><th>t23</th><td><code>&lt;eos&gt;</code></td><td>停止生成</td><td>prompt + t1..t22</td></tr>
+        </tbody>
+      </table>
+
+      <p class="note" style="margin-top:12px;">
+        parser 只取最后一个 JSON block，得到 action dict：
+        <code>{"arm":[0.12,-0.04,0.31,0,0,0],"gripper":0.15}</code>。
+        仿真器执行后任务成功，所以这条 trajectory 的 reward = 1。
+      </p>
+
+      <p class="note" style="margin-top:10px;">
+        假设这个 group 算出来 <b>Aᵢ = +1.728</b>。这个 advantage 会广播到 t1..t23 每一个绿色 token。
+      </p>
+
+      <table class="param-table">
+        <thead>
+          <tr><th>token 位置</th><th>token</th><th>更新前概率 p</th><th>loss 作用</th><th>更新后概率（示意）</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>t9</th><td><code>"arm"</code></td><td>0.18</td><td>−1.728·log(0.18)</td><td><span class="good">0.18 → 0.24</span></td></tr>
+          <tr><th>t12</th><td><code>0.12</code></td><td>0.09</td><td>−1.728·log(0.09)</td><td><span class="good">0.09 → 0.13</span></td></tr>
+          <tr><th>t19</th><td><code>"gripper"</code></td><td>0.15</td><td>−1.728·log(0.15)</td><td><span class="good">0.15 → 0.21</span></td></tr>
+          <tr><th>t23</th><td><code>&lt;eos&gt;</code></td><td>0.20</td><td>−1.728·log(0.20)</td><td><span class="good">0.20 → 0.27</span></td></tr>
+        </tbody>
+      </table>
+
+      <p class="note" style="margin-top:10px;">
+        反向传播时，loss 会穿过 LM head 和 Transformer，微调 actor 参数 θ。
+        于是这些位置对应的 logits 变高，softmax 后概率变大。
+        权重同步回 vLLM 后，以后遇到类似场景，模型更可能生成 <code>"arm"</code>、合理的 arm 数字、<code>"gripper"</code> 和及时 <code>&lt;eos&gt;</code>。
+      </p>
+
+      <p class="warn" style="margin-top:10px;">
+        注意：训练不是把 <code>0.12</code> 这个文本硬编码进去，而是让“在这种 context 下生成类似 token”的概率变高。
+      </p>
+    </div>
+  </div>
+
+  <div class="card note">
+    <b>关键理解：</b>
+    reward 是 episode 级别的，每条轨迹只有一个 0/1；
+    advantage 也是先按轨迹算出来，再广播到这条轨迹的所有模型生成 token。
+    <span class="warn">不是每个 token 有独立 reward。</span>
+  </div>
+</div>
+
+<script>
+const EPS = 0.001;
+const CASES = {
+  mixed:    {name:"2 成功 6 失败", rewards:[1,0,0,0,1,0,0,0]},
+  balanced: {name:"4 成功 4 失败", rewards:[1,0,1,0,1,0,1,0]},
+  hard:     {name:"1 成功 7 失败", rewards:[1,0,0,0,0,0,0,0]}
+};
+const GEN_TOKENS = ["reason_1","reason_2","think_done","JSON_arm","JSON_gripper","EOS"];
+
+let currentCase = "mixed";
+let selected = 0;
+
+function mean(a){ return a.reduce((x,y)=>x+y,0)/a.length; }
+function std(a){
+  const m=mean(a);
+  return Math.sqrt(a.reduce((s,x)=>s+(x-m)*(x-m),0)/a.length);
+}
+function advs(a){
+  const m=mean(a), s=std(a);
+  return a.map(r => (r-m)/(s+EPS));
+}
+function cls(v){ return v>0.001?"pos":(v<-0.001?"neg":"zero"); }
+
+function render(){
+  const c = CASES[currentCase];
+  const rewards = c.rewards;
+  const A = advs(rewards);
+  const m = mean(rewards), s = std(rewards);
+  const maxAbs = Math.max(...A.map(Math.abs), 0.001);
+
+  document.querySelectorAll("button[data-case]").forEach(b=>{
+    b.classList.toggle("active", b.dataset.case === currentCase);
+  });
+
+  const rEl = document.getElementById("rollouts");
+  rEl.innerHTML = "";
+  rewards.forEach((r,i)=>{
+    const d=document.createElement("div");
+    d.className="rollout"+(selected===i?" selected":"");
+    d.innerHTML=`<b>rollout ${i+1}</b><div class="reward">reward = ${r}</div><div class="adv ${cls(A[i])}">A = ${A[i].toFixed(3)}</div>`;
+    d.onclick=()=>{ selected=i; render(); };
+    rEl.appendChild(d);
+  });
+
+  document.getElementById("stats").innerHTML = `
+    <div class="stat"><b>${m.toFixed(3)}</b><span>mean(r)：组平均</span></div>
+    <div class="stat"><b>${s.toFixed(3)}</b><span>std(r)：组内标准差</span></div>
+    <div class="stat"><b>${rewards.length}</b><span>rollouts per group</span></div>
+  `;
+
+  const bEl = document.getElementById("barplot");
+  bEl.innerHTML = "";
+  A.forEach((v,i)=>{
+    const w = Math.abs(v)/maxAbs*45;
+    const side = v>=0 ? `<div class="bar p" style="width:${w}%"></div>`
+                      : `<div class="bar n" style="width:${w}%"></div>`;
+    const row=document.createElement("div");
+    row.className="barrow";
+    row.innerHTML=`<div>rollout ${i+1}</div><div class="barbg"><div class="mid"></div>${side}</div><div class="${cls(v)}">${v.toFixed(3)}</div>`;
+    bEl.appendChild(row);
+  });
+
+  const aSelected=A[selected], rSelected=rewards[selected];
+  document.getElementById("selectedInfo").innerHTML =
+    `当前选中：<b>rollout ${selected+1}</b>，reward = <b>${rSelected}</b>，` +
+    `advantage = <b class="${cls(aSelected)}">${aSelected.toFixed(3)}</b>。` +
+    (aSelected>0 ? " 这条比同组平均好。" : " 这条比同组平均差。");
+
+  const tEl=document.getElementById("tokenline");
+  tEl.innerHTML="";
+  const prompt=document.createElement("div");
+  prompt.className="token prompt";
+  prompt.textContent="[ prompt / observation ]  response_mask = 0，不参与训练";
+  tEl.appendChild(prompt);
+  GEN_TOKENS.forEach(tok=>{
+    const sp=document.createElement("div");
+    sp.className="token gen";
+    sp.innerHTML=`<div class="token-name">${tok}</div>
+                  <div class="token-adv ${cls(aSelected)}">A = ${aSelected.toFixed(3)}</div>
+                  <div class="token-mask">response_mask = 1，参与训练</div>`;
+    tEl.appendChild(sp);
+  });
+}
+
+document.querySelectorAll("button[data-case]").forEach(b=>{
+  b.onclick=()=>{ currentCase=b.dataset.case; selected=0; render(); };
+});
+render();
+</script>
+</body>
+</html>

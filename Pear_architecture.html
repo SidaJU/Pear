@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEAR 强化学习后训练架构图 · 可拖拽（交互版）</title>
+<style>
+  :root{
+    --bg:#f6f5f2; --panel:#ffffff; --line:#d9d7d0; --line-soft:#e8e6e0;
+    --text:#26251f; --text-2:#6b6a63; --text-3:#9a988e;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:13px}
+
+  header{height:52px;display:flex;align-items:center;gap:14px;padding:0 16px;
+    background:var(--panel);border-bottom:1px solid var(--line);position:relative;z-index:20}
+  header h1{font-size:14px;font-weight:600;letter-spacing:.2px;white-space:nowrap}
+  header h1 span{color:var(--text-3);font-weight:400;margin-left:8px;font-size:12px}
+  .tools{display:flex;gap:6px;margin-left:auto;align-items:center}
+  button{font-family:var(--sans);font-size:12px;color:var(--text);background:#fff;
+    border:1px solid var(--line);border-radius:7px;padding:5px 11px;cursor:pointer;line-height:1.4}
+  button:hover{border-color:#b9b7ae;background:#faf9f6}
+  button.on{background:#26251f;color:#fff;border-color:#26251f}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;padding:6px 16px;background:var(--panel);
+    border-bottom:1px solid var(--line-soft);position:relative;z-index:19}
+  .chip{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-2);white-space:nowrap}
+  .chip i{width:9px;height:9px;border-radius:2px;display:block;flex:none}
+  .hint{font-size:11px;color:var(--text-3);padding:0 16px 6px;background:var(--panel)}
+
+  #stage{position:absolute;inset:52px 0 0 0;overflow:hidden;cursor:grab;touch-action:none}
+  #stage.panning{cursor:grabbing}
+  #world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+  #edges{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+  .casing{fill:none;stroke:#f6f5f2;stroke-width:5;stroke-linecap:round;opacity:1}
+  .edge{fill:none;stroke:#a9a7a0;stroke-width:1.6;opacity:.62}
+  .edge.dashed{stroke-dasharray:5 4}
+  .edge.hl{stroke:#26251f;stroke-width:2.6;opacity:1}
+  .edge.dim{opacity:.1}
+  .elabel{position:absolute;font-size:10.5px;color:var(--text-2);background:rgba(255,255,255,.92);
+    border:1px solid var(--line-soft);border-radius:5px;padding:1px 6px;white-space:nowrap;
+    transform:translate(-50%,-50%);pointer-events:none;font-family:var(--mono)}
+  .elabel.hide{display:none}
+
+  .node{position:absolute;width:232px;background:var(--panel);border:1px solid var(--line);
+    border-radius:11px;padding:9px 11px 10px;cursor:grab;user-select:none;
+    box-shadow:0 1px 2px rgba(38,37,31,.05);transition:box-shadow .12s,border-color .12s}
+  .node:hover{border-color:#b3b1a8;box-shadow:0 2px 8px rgba(38,37,31,.09)}
+  .node.dragging{cursor:grabbing;box-shadow:0 6px 18px rgba(38,37,31,.16);z-index:50}
+  .node.selected{border-color:#26251f;border-width:1.5px}
+  .node.dim{opacity:.35}
+  .node.frozen{border-style:dashed;border-width:1.5px}
+  .node.note{cursor:default;background:#fffdf5}
+  .nhead{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+  .nhead i{width:8px;height:8px;border-radius:2.5px;flex:none}
+  .ntitle{font-size:12.5px;font-weight:600;line-height:1.3}
+  .nsub{font-size:11px;color:var(--text-2);margin-bottom:5px;line-height:1.35}
+  .shapes{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
+  .shape{font-family:var(--mono);font-size:10.5px;background:#f1efe9;border:1px solid var(--line-soft);
+    border-radius:5px;padding:1.5px 6px;color:#4a4840;white-space:nowrap}
+  .shape.k{background:#eef2f7;border-color:#d5e0ec;color:#2c4a6b}
+  .shape.v{background:#eaf4ef;border-color:#cfe6da;color:#255a45}
+  .shape.d{background:#fbf1e2;border-color:#eed9b8;color:#7a5414}
+  .shape.l{background:#fdecec;border-color:#f2cfcf;color:#8a2b2b}
+  .shape.p{background:#fbeef3;border-color:#eed2de;color:#7d3355}
+  .shape.i{background:#f1efe9;border-color:#e0ded4;color:#5c5a50}
+  .shape.a{background:#eaf1fa;border-color:#d3e0f0;color:#26527f}
+  .note-txt{font-size:10.5px;color:var(--text-3);line-height:1.45;margin-top:4px}
+  .code-ref{font-family:var(--mono);font-size:10px;color:#8a8a80;margin-top:5px;
+    border-top:1px dashed var(--line-soft);padding-top:4px;word-break:break-all}
+
+  #panel{position:absolute;top:52px;right:0;bottom:0;width:308px;background:var(--panel);
+    border-left:1px solid var(--line);padding:16px;overflow-y:auto;z-index:30;
+    transform:translateX(100%);transition:transform .18s ease}
+  #panel.open{transform:translateX(0)}
+  #panel h2{font-size:14px;font-weight:600;margin-bottom:2px}
+  #panel .ptag{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:20px;margin:6px 0 10px}
+  #panel .psub{font-size:12px;color:var(--text-2);margin-bottom:10px}
+  #panel h3{font-size:11px;font-weight:600;color:var(--text-3);text-transform:uppercase;
+    letter-spacing:.6px;margin:14px 0 6px}
+  #panel .pbody{font-size:12.5px;line-height:1.65;color:var(--text)}
+  #panel .pshapes{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:4px}
+  #panel .pconn{font-size:12px;line-height:1.7;color:var(--text-2)}
+  #panel .pconn b{color:var(--text);font-weight:500}
+  #panel .pcode{font-family:var(--mono);font-size:11px;background:#f6f5f2;border:1px solid var(--line-soft);
+    border-radius:7px;padding:7px 9px;color:#55534a;word-break:break-all;line-height:1.5}
+  #panel .close{position:absolute;top:12px;right:12px;border:none;background:none;font-size:16px;
+    color:var(--text-3);cursor:pointer;padding:2px 6px}
+  #panel .close:hover{color:var(--text)}
+
+  #formula{position:absolute;left:16px;bottom:14px;background:var(--panel);border:1px solid var(--line);
+    border-radius:11px;padding:10px 14px;z-index:25;max-width:min(560px,calc(100% - 340px));
+    box-shadow:0 2px 10px rgba(38,37,31,.07)}
+  #formula .ft{font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.6px;margin-bottom:5px}
+  #formula .fe{font-size:13px;line-height:1.9;font-family:var(--mono)}
+  #formula sub{font-size:9.5px}
+  #formula .w{color:#8a2b2b}
+  #zoomtag{position:absolute;right:16px;bottom:16px;font-family:var(--mono);font-size:11px;
+    color:var(--text-3);background:var(--panel);border:1px solid var(--line);border-radius:7px;
+    padding:3px 9px;z-index:25}
+  @media (max-width:760px){ #panel{width:100%} #formula{max-width:calc(100% - 32px)} }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>PEAR · 机器人推理模型强化学习后训练<span>节点可拖拽 · 点击看详情 · 张量形状已标注</span></h1>
+  <div class="tools">
+    <button id="btn-fit">适应屏幕</button>
+    <button id="btn-reset">重置布局</button>
+    <button id="btn-export">导出布局</button>
+    <button id="btn-import">导入布局</button>
+    <button id="btn-labels" class="on">边标签: 开</button>
+    <button id="btn-help">说明</button>
+    <input id="import-file" type="file" accept=".json,application/json" style="display:none">
+  </div>
+</header>
+<div class="legend" id="legend"></div>
+<div class="hint">操作:拖节点移动 · 拖空白处平移 · 滚轮缩放 · 单击节点查看输入输出与源码位置 · 虚线 = 参数/查询引用,实线 = 数据流</div>
+
+<div id="stage">
+  <div id="world">
+    <div id="nlayer"></div>
+    <div id="llayer"></div>
+    <svg id="edges"><defs>
+      <marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse" markerUnits="strokeWidth">
+        <path d="M0.6 0.6 L9.4 5 L0.6 9.4 Z" fill="#8a8880"/>
+      </marker>
+      <marker id="arw-hl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse" markerUnits="strokeWidth">
+        <path d="M0.6 0.6 L9.4 5 L0.6 9.4 Z" fill="#26251f"/>
+      </marker>
+    </defs><g id="elayer"></g></svg>
+  </div>
+</div>
+
+<aside id="panel"><button class="close" id="panel-close">×</button><div id="panel-body"></div></aside>
+
+<div id="formula">
+  <div class="ft">PEAR 主链：异步 GRPO（每步 128 groups × 8 rollouts = 1024 trajectories）</div>
+  <div class="fe">
+    A<sub>r</sub> = (R<sub>r</sub> − mean(R)) / (std(R) + ε)　　<span class="w">R = 0/1 terminal success</span><br>
+    L = mean( −A<sub>t</sub>·logπ(a<sub>t</sub>) + A<sub>t</sub>·sc<sub>t</sub> )　　<span class="w">sc = Score Centering 修正</span>
+  </div>
+</div>
+<div id="zoomtag">100%</div>
+
+<script>
+/* ===================== 数据模型 ===================== */
+const BR = {
+  input : {c:'#5F5E5A', bg:'#F1EFE8', n:'数据 / 观测输入'},
+  model : {c:'#534AB7', bg:'#EEEDFE', n:'Qwen3.8-27B / vLLM'},
+  sim   : {c:'#854F0B', bg:'#FAEEDA', n:'仿真器 / 环境'},
+  agent : {c:'#0F6E56', bg:'#E1F5EE', n:'Agent Loop / 解析'},
+  rl    : {c:'#993556', bg:'#FBEAF0', n:'RL 核心：GRPO / reward'},
+  train : {c:'#185FA5', bg:'#E6F1FB', n:'训练引擎 / 并行'},
+  sync  : {c:'#1F6E8C', bg:'#E6F4F7', n:'异步调度 / 权重同步'},
+  loss  : {c:'#A32D2D', bg:'#FCEBEB', n:'损失'},
+  note  : {c:'#8a8880', bg:'#FFFFFF', n:'说明'},
+};
+const SHAPE_CLASS = {input:'i', model:'v', sim:'d', agent:'a', rl:'l', train:'a', sync:'v', loss:'l', note:'i'};
+
+const NODES = [
+/* ---------- 数据与调度入口 ---------- */
+{id:'episode_dataset', br:'input', x:-460, y:-260, t:'EpisodeDataset', s:'训练任务描述（无 prompt）',
+ shapes:['row: data_source / tool_selection / env','prompt = []（prompt 由 loop 构造）'],
+ note:'数据集只提供环境配置和任务，不提供固定 prompt；对话由 agent loop 从仿真器首个 observation 开始构建。',
+ detail:'pear/agent_loop/dataset.py:19-52。每条 row 带 data_source(任务来源)、tool_selection(用哪个环境)、env 参数；"prompt":[] 为空，首轮 system/user 消息由 EnvironmentTool.open 生成。',
+ code:'pear/agent_loop/dataset.py:19-52'},
+{id:'runner', br:'sync', x:-200, y:-260, t:'TrainingRunner', s:'Ray 任务 runner',
+ shapes:['输入 Hydra config','启动 trainer + agent_loop_manager'],
+ note:'初始化 transfer queue、trainer、agent loop manager，然后 trainer.fit(agent_loop_manager)。',
+ detail:'pear/trainer/runner.py:26-43。tq.init(config.transfer_queue) → build_trainer → trainer.init → build_agent_loop_manager → trainer.fit。训练入口 python -m pear.trainer.main（main.py:18-32）。',
+ code:'pear/trainer/runner.py:26-43 / main.py:18-32'},
+{id:'trainer', br:'train', x:60, y:-260, t:'PearTrainer', s:'separate-async 主训练器',
+ shapes:['输入 finished groups','输出 actor 参数更新'],
+ note:'继承 PPOTrainerSeparateAsync + SessionCapMixin；管理异步 group 采样、off-policy 丢弃、参数同步节奏。',
+ detail:'pear/trainer/trainer.py:120-136。配置 base.yaml:25-38：trainer_mode=separate_async、parameter_sync_step=1、max_off_policy_threshold=5（超阈丢弃）。actor/rollout 分离部署（training.yaml:43 hybrid_engine=false）。',
+ code:'pear/trainer/trainer.py:120-136 / base.yaml:25-38'},
+{id:'replay', br:'sync', x:320, y:-260, t:'PearReplayBuffer', s:'异步 group 缓冲',
+ shapes:['finished groups [B,n]','B=128, n=8'],
+ note:'按 group 收集完成的 trajectory，in-flight 上限控制；统计 pass-rate（zero/one）。',
+ detail:'pear/trainer/replay_buffer.py:39-43,64-77,93-113。每 step 采样 128 个可用 group，每组 8 条 rollout → 1024 条轨迹。group 的 reward=[8]，batch=[128,8]。',
+ code:'pear/trainer/replay_buffer.py:39-113'},
+
+/* ---------- 模型生成（rollout 侧） ---------- */
+{id:'vllm', br:'model', x:60, y:20, t:'Qwen3.8-27B (vLLM)', s:'rollout replica，多轮生成',
+ shapes:['prompt_ids [L_p], L_p≤4096','response [R], R≤160k(stage1)/256k','topk ids/logprobs [R,32]'],
+ note:'27B 推理模型，bf16；standalone vLLM replica。输出 reasoning 文本 + 最后一个 fenced JSON action。',
+ detail:'模型 Qwen/Qwen3.8-27B（qwen3_8_27b.sh:8-12）。rollout 服务 PearVLLMReplica/Server（pear/rollout/server.py:14-75）。每条生成 token 返回 sampler top-32 head logprobs（training.yaml:77 topk_log_probs=32），shape [R,32]。512×512 图 → 16×16=256 image tokens/张。',
+ code:'pear/rollout/server.py:14-75 / qwen3_8_27b.sh:8-23 / training.yaml:77'},
+{id:'tool_open', br:'agent', x:320, y:20, t:'EnvironmentTool.open', s:'首轮 observation → 对话',
+ shapes:['env_args','→ system + user message','user: state JSON + 2×(摄像头图)'],
+ note:'从仿真器首个 observation 构造 system prompt + user turn（文字 state + 图像 blocks）。',
+ detail:'pear/agent_loop/agent_loop.py:98-113 调 tool.open；pear/envs/tool.py:114-127 用 JsonBlockProtocol.turn_text(state, REMINDER) 生成文字，再对每个相机加 [name] 文本块 + image 块。',
+ code:'pear/agent_loop/agent_loop.py:98-113 / envs/tool.py:114-127'},
+{id:'agent_loop', br:'agent', x:580, y:20, t:'PearAgentLoop', s:'多轮状态机',
+ shapes:['GENERATING → 生成 reasoning+JSON','PROCESSING_TOOLS → step(env)','终止: env / parse / budget'],
+ note:'一次 trajectory 的多轮循环：模型生成 → 解析 action → 环境执行 → 追加 observation → 继续生成，直到 done/解析失败/预算耗尽。',
+ detail:'pear/agent_loop/agent_loop.py:41-96,124-172。每轮把新 observation token 注入 prompt（response_mask=0），模型生成 token（response_mask=1）；prompt_ids=merge_result.token_ids。终止原因 episode.py:9-14：ENV/PARSE/BUDGET。',
+ code:'pear/agent_loop/agent_loop.py:41-172 / episode.py:9-14'},
+{id:'parser', br:'agent', x:840, y:20, t:'JsonBlockToolParser', s:'解析最后 JSON action',
+ shapes:['response_ids [R]','→ action dict（如 arm/gripper）'],
+ note:'从 reasoning 文本里取 </think> 之后最后一个 fenced JSON block 作为函数调用参数。',
+ detail:'pear/agent_loop/tool_parser.py:29-47。text.rpartition(THINK_END)[2] 取思考后文本，JSON_BLOCK_PATTERN.findall 取所有 json block，返回最后一个 FunctionCall。LIBERO action schema: {arm:[x,y,z,roll,pitch,yaw], gripper:width}（7维）；RoboDojo 14维。',
+ code:'pear/agent_loop/tool_parser.py:29-47 / envs/libero/controller.py:17-20'},
+{id:'check_action', br:'agent', x:1100, y:20, t:'Action 校验', s:'数值合法性检查',
+ shapes:['action dict','→ pass / InvalidAction'],
+ note:'校验 action 所有 part/quantity 是有限数，非法则终止该 episode（parse 失败）。',
+ detail:'pear/agent_loop/protocol.py:29-41 JsonBlockProtocol.check_action。',
+ code:'pear/agent_loop/protocol.py:29-41'},
+
+/* ---------- 仿真器（sim 侧） ---------- */
+{id:'env_tool_step', br:'sim', x:840, y:250, t:'EnvironmentTool.step', s:'调用仿真器执行 action',
+ shapes:['action dict [7]/[14]','→ EnvResult'],
+ note:'校验后的 action 转成环境调用，经 client/server/process 三层送到 simulator 进程。',
+ detail:'pear/envs/tool.py:77-85。EnvResult 字段（sim/schemas.py:17-28）：images, state, actions, rewards, done, executed, outcome, instruction。',
+ code:'pear/envs/tool.py:77-85 / sim/schemas.py:17-28'},
+{id:'client_server', br:'sim', x:1100, y:250, t:'Client → ServerPool → SimProcess', s:'Ray actor + 子进程',
+ shapes:['open/step/close 请求','→ pickled EnvResult'],
+ note:'StatelessClient(回放 history)/StatefulClient(保持 episode)；ServerPool 是 Ray actor 管理 simulator 进程池；每个 episode 独立 Python 进程。',
+ detail:'pear/sim/client.py:44-132；pear/sim/server.py:32-69,80-115；pear/sim/process.py:71-93,108-120。LIBERO 回放 history（≤520步×7维），RoboDojo 保持 episode 状态。',
+ code:'pear/sim/client.py:44-132 / server.py:32-115 / process.py:71-120'},
+{id:'sim_libero', br:'sim', x:1360, y:250, t:'LIBERO / RoboDojo', s:'MuJoCo(CPU) / Isaac Sim(GPU)',
+ shapes:['images: 2×[512,512,3] uint8','actions: list[[7]]','rewards: list[float]','done: bool'],
+ note:'LIBERO 用 MuJoCo，RoboDojo 用 Isaac Sim，都挂在同一个 Ray 集群。',
+ detail:'pear/envs/libero/env.py:131-181（rollout：replay native history + 执行一条模型 action，返回 images/state/actions/rewards/done）；pear/envs/robodojo/env.py:194-232。MotionController 把高层 delta action 转底层控制（libero/controller.py:88-108）。',
+ code:'pear/envs/libero/env.py:131-181 / robodojo/env.py:194-232'},
+{id:'episode_update', br:'agent', x:1100, y:470, t:'Episode.update', s:'累积轨迹 + reward',
+ shapes:['EnvResult','→ actions/rewards/done/success'],
+ note:'success = done and sum(rewards) > 0（稀疏 terminal 成败）。',
+ detail:'pear/agent_loop/episode.py:30-38,53-56。',
+ code:'pear/agent_loop/episode.py:30-56'},
+{id:'reward', br:'rl', x:1360, y:470, t:'Reward = episode success', s:'稀疏 0/1 成败',
+ shapes:['Episode.success','→ reward_score: float 0/1','extra: {success, done}'],
+ note:'agent loop 直接把 episode success 写进 reward_score；不是 token-level reward。',
+ detail:'pear/agent_loop/agent_loop.py:68-74：output.reward_score = float(self.episode.success)，extra_fields 记录 success/done。',
+ code:'pear/agent_loop/agent_loop.py:68-74'},
+
+/* ---------- RL 核心 ---------- */
+{id:'filter', br:'rl', x:320, y:470, t:'DAPO Group Filter', s:'丢弃零方差 group 并补采样',
+ shapes:['group_rewards [B,n] = [128,8]','→ [B_keep,n]'],
+ note:'reward 全 0 或全 1 的 group 没有 advantage 信号，被 evict 并 one-for-one 补采样，直到 128 个可用 group。',
+ detail:'pear/configs/training.yaml:13-19 filter_groups.enable=true, metric=reward。PEAR 统计 pass-rate zero/one（replay_buffer.py:93-113）。',
+ code:'pear/configs/training.yaml:13-19 / replay_buffer.py:93-113'},
+{id:'advantage', br:'rl', x:580, y:470, t:'GRPO Advantage', s:'group 内 reward 标准化',
+ shapes:['rewards [B,n]','→ A=r−mean / (std+ε)','advantage [B,R] (broadcast到token)'],
+ note:'无 critic；同一 prompt 的 8 条 rollout 互为基线， advantage 广播到每个 token。',
+ detail:'base.yaml:18-21 adv_estimator=grpo, use_kl_in_reward=false。实现在外部 verl core_algos.py（3rdparty/verl/UPSTREAM pin commit 8e03c03）。A[r]=(score[r]−mean)/(std+eps)。',
+ code:'pear/configs/base.yaml:18-21 / 3rdparty/verl/UPSTREAM:1-5'},
+{id:'score_center', br:'rl', x:840, y:690, t:'Score Centering', s:'top-k sampler/trainer 分布修正',
+ shapes:['train/sampler logprobs [N,32]','→ sc_correction [N]'],
+ note:'修正 sampler head 与 trainer head top-k 分布差异：rho=(1−q)/(1−p)，alpha=rho·w(1/rho)，residual=q·head_weights−alpha·p。',
+ detail:'patch 0011-trainer-rollout-feat-score-centering（3rdparty/verl/patches/）：residual*train_head_log_probs 求和得 correction（:2096-2136）；注入 loss：pg_losses=−A*log_prob + A*sc（:1812-1822）。config training.yaml:20-26,60-65。',
+ code:'3rdparty/verl/patches/0011...patch:1812-1822,2096-2136'},
+{id:'pg_loss', br:'loss', x:1100, y:690, t:'REINFORCE Token Loss', s:'token-mean',
+ shapes:['A [B,R], logπ [B,R]','→ loss scalar'],
+ note:'L = mean(−A_t·logπ(a_t) + A_t·sc_t)；entropy_coeff=0，loss_agg_mode=token-mean。',
+ detail:'patch :1812-1822；training.yaml:54-65 lr=1e-6, policy_loss.loss_mode=bypass_mode, entropy_coeff=0。',
+ code:'verl patch :1812-1822 / training.yaml:54-65'},
+
+/* ---------- 训练引擎 / 并行 ---------- */
+{id:'fsdp', br:'train', x:60, y:690, t:'PearFSDPEngine', s:'FSDP2 + Ulysses SP',
+ shapes:['packed input_ids [nnz]','SP 切片 [nnz/SP]','fp32 head logprobs [N,1+K]'],
+ note:'actor 用 FSDP + 序列并行；Fp32HeadLogProbs 算 label/head-id logprobs 和 entropy；StreamedAdamW 把动量 offload 到 host。',
+ detail:'pear/trainer/engine.py:22-42,100-143,155-270；pear/models/qwen3_5/trainer/head.py:15-28,70-78。配置 qwen3_8_27b.sh:25-72：H100 每节点8卡、TP=4(vLLM)、SP=8、FSDP_SIZE=8、TOK_PER_GPU=MAX_LEN/SP；GB300 4卡、TP=2、SP=4。',
+ code:'pear/trainer/engine.py:22-270 / qwen3_8_27b.sh:25-72'},
+{id:'adamw', br:'train', x:320, y:910, t:'StreamedAdamW', s:'host offload 优化器',
+ shapes:['params/grads','→ updated params'],
+ note:'AdamW 动量分块 streaming，offload 到主机内存，省 GPU 显存。',
+ detail:'pear/trainer/engine.py:155-158,192-270。qwen3_8_27b.sh optimizer_offload=True。',
+ code:'pear/trainer/engine.py:155-270'},
+{id:'nccl_sync', br:'sync', x:580, y:910, t:'NCCL Weight Sync', s:'actor → vLLM 权重同步',
+ shapes:['actor params','→ rollout dtype(bf16) weights'],
+ note:'每 parameter_sync_step=1 步把更新后的 actor 权重同步到 vLLM replica（NCCL）。',
+ detail:'pear/rollout/checkpoint_engine.py:14-43 PearNCCLCheckpointEngine。base.yaml:25-38 parameter_sync_step=1。异步循环：rollout 可领先 actor 最多 max_off_policy_threshold=5 步，超阈丢弃。',
+ code:'pear/rollout/checkpoint_engine.py:14-43 / base.yaml:25-38'},
+
+/* ---------- 说明卡片 ---------- */
+{id:'note_async', br:'note', x:-200, y:470, t:'全异步 RL（关键点）', s:'separate_async',
+ note:'actor 训练与 rollout 生成解耦，并行流水。',
+ detail:'rollout 机独立 vLLM replica 持续生成；trainer 从 replay buffer 采样 group 更新；NCCL 同步权重。rollout 可 off-policy 最多 5 步（超阈 drop），这是 PEAR "fully asynchronous" 的核心，也是它吞吐高的原因。',
+ code:'pear/configs/base.yaml:25-38 / trainer/trainer.py:120'},
+{id:'note_e2e', br:'note', x:-200, y:690, t:'零示范 · 端到端', s:'zero demonstrations',
+ note:'27B 推理模型纯靠仿真 RL 学会用真机器人，无需人类示范。',
+ detail:'README.md:20-36。训练 reward 极简（episode 成败 0/1），创新点在 RL 基础设施（异步、GRPO+DAPO+Score Centering、长序列并行、KV/激活卸载）而非复杂 reward 设计。三阶段：stage1 LIBERO 三套件 → stage2 LIBERO 四套件 → stage3 +RoboDojo（train/README.md:6-10）。',
+ code:'README.md:20-46 / examples/.../train/README.md:6-10'},
+{id:'note_deploy', br:'note', x:1360, y:690, t:'推理 / 部署（无 RL）', s:'1×RTX5090/GB300',
+ note:'部署只留 vLLM server + robot station；无 reward/GRPO/FSDP。',
+ detail:'pear/deploy/server/main.py:17-34（单卡 vLLM OpenAI server）；pear/deploy/station/agent_loop/agent_loop.py:146-201（observation→ask model→parse action→robot.execute）。真机 YAM/SO-101，带 operator pause/deadline/静止检查等安全逻辑。评测 embodied.py:24-76 只采样不训练。',
+ code:'pear/deploy/server/main.py:17-34 / deploy/station/agent_loop/agent_loop.py:146-201'},
+];
+
+const EDGES = [
+  ['episode_dataset','runner','任务描述',false,true],
+  ['runner','trainer','fit',false,true],
+  ['trainer','replay','采样 group',false,true],
+  ['replay','vllm','prompts [T]',false,true],
+  ['vllm','tool_open','首轮生成',false,true],
+  ['tool_open','agent_loop','system/user',false,true],
+  ['agent_loop','parser','reasoning 文本',false,true],
+  ['parser','check_action','action dict',false,true],
+  ['check_action','env_tool_step','合法 action',false,true],
+  ['env_tool_step','client_server','step 请求',false,true],
+  ['client_server','sim_libero','EnvResult',false,true],
+  ['sim_libero','episode_update','images/state/reward/done',false,true],
+  ['episode_update','agent_loop','下一轮 observation',true,true],
+  ['episode_update','reward','success',false,true],
+  ['reward','replay','reward_score [B,n]',false,true],
+  ['replay','filter','group_rewards [128,8]',false,true],
+  ['filter','advantage','[B_keep,n]',false,true],
+  ['vllm','score_center','topk logprobs [N,32]',true,true],
+  ['advantage','pg_loss','A [B,R]',false,true],
+  ['score_center','pg_loss','sc_correction [N]',true,true],
+  ['pg_loss','fsdp','loss + grads',false,true],
+  ['fsdp','adamw','grads',false,true],
+  ['adamw','nccl_sync','updated params',false,true],
+  ['nccl_sync','vllm','bf16 weights（闭环）',true,true],
+  ['note_async','trainer','',true,true],
+  ['note_e2e','reward','',true,true],
+  ['note_deploy','vllm','',true,true],
+];
+const LS_KEY = 'pear-flow-v1';
+
+const stage = document.getElementById('stage');
+const world = document.getElementById('world');
+const nlayer = document.getElementById('nlayer');
+const llayer = document.getElementById('llayer');
+const elayer = document.getElementById('elayer');
+const svg = document.getElementById('edges');
+const panel = document.getElementById('panel');
+const panelBody = document.getElementById('panel-body');
+const zoomtag = document.getElementById('zoomtag');
+
+const nodeById = {};
+const edgeEls = [];
+let selected = null;
+
+/* 图例 */
+(function(){
+  const lg = document.getElementById('legend');
+  Object.entries(BR).forEach(([k,v])=>{
+    if(k==='note') return;
+    const d = document.createElement('span');
+    d.className = 'chip';
+    d.innerHTML = `<i style="background:${v.c}"></i>${v.n}`;
+    lg.appendChild(d);
+  });
+  const extra = document.createElement('span');
+  extra.className = 'chip';
+  extra.innerHTML = `<i style="background:#fff;border:1.5px dashed #8a8880"></i>虚线框 = frozen(不训练)`;
+  lg.appendChild(extra);
+})();
+
+function shapeClass(n){ return SHAPE_CLASS[n.br] || 'i'; }
+
+function buildNodes(){
+  NODES.forEach(n=>{
+    n.w = 232;
+    const el = document.createElement('div');
+    el.className = 'node' + (n.frozen ? ' frozen' : '') + (n.br==='note' ? ' note' : '');
+    el.style.left = n.x + 'px';
+    el.style.top = n.y + 'px';
+    el.dataset.id = n.id;
+    const br = BR[n.br];
+    const shapes = (n.shapes||[]).map(s=>`<span class="shape ${shapeClass(n)}">${s}</span>`).join('');
+    el.innerHTML =
+      `<div class="nhead"><i style="background:${br.c}"></i><span class="ntitle">${n.t}</span></div>` +
+      (n.s ? `<div class="nsub">${n.s}</div>` : '') +
+      (shapes ? `<div class="shapes">${shapes}</div>` : '') +
+      (n.note ? `<div class="note-txt">${n.note}</div>` : '');
+    nlayer.appendChild(el);
+    n.el = el;
+    nodeById[n.id] = n;
+    el.addEventListener('pointerdown', e=>onNodeDown(e, n));
+    el.addEventListener('pointerenter', ()=>highlight(n.id, true));
+    el.addEventListener('pointerleave', ()=>highlight(n.id, false));
+  });
+  NODES.forEach(n=>{ n.h = n.el.offsetHeight; });
+}
+
+function anchor(n, side){
+  if(side==='r') return {x:n.x+n.w, y:n.y+n.h/2};
+  if(side==='l') return {x:n.x,     y:n.y+n.h/2};
+  if(side==='t') return {x:n.x+n.w/2, y:n.y};
+  return {x:n.x+n.w/2, y:n.y+n.h};
+}
+function pickSides(a,b){
+  const ac = {x:a.x+a.w/2, y:a.y+a.h/2}, bc = {x:b.x+b.w/2, y:b.y+b.h/2};
+  const dx = bc.x-ac.x, dy = bc.y-ac.y;
+  if(Math.abs(dx) >= Math.abs(dy)) return dx>0 ? ['r','l'] : ['l','r'];
+  return dy>0 ? ['b','t'] : ['t','b'];
+}
+function pathD(p1,p2,horiz){
+  if(horiz){
+    const k = Math.max(40, Math.min(150, Math.abs(p2.x-p1.x)*0.5));
+    return `M ${p1.x} ${p1.y} C ${p1.x+k} ${p1.y}, ${p2.x-k} ${p2.y}, ${p2.x} ${p2.y}`;
+  }
+  const k = Math.max(30, Math.min(110, Math.abs(p2.y-p1.y)*0.5));
+  return `M ${p1.x} ${p1.y} C ${p1.x} ${p1.y+k}, ${p2.x} ${p2.y-k}, ${p2.x} ${p2.y}`;
+}
+function bezMid(p1,p2,horiz){
+  let c1,c2;
+  if(horiz){
+    const k = Math.max(40, Math.min(150, Math.abs(p2.x-p1.x)*0.5));
+    c1 = {x:p1.x+k, y:p1.y}; c2 = {x:p2.x-k, y:p2.y};
+  }else{
+    const k = Math.max(30, Math.min(110, Math.abs(p2.y-p1.y)*0.5));
+    c1 = {x:p1.x, y:p1.y+k}; c2 = {x:p2.x, y:p2.y-k};
+  }
+  return {x:(p1.x+3*c1.x+3*c2.x+p2.x)/8, y:(p1.y+3*c1.y+3*c2.y+p2.y)/8};
+}
+
+/* 指定连边的出入侧:让长边走列间空白通道,避免横穿其它节点卡片 */
+const SIDE_OVERRIDE = {
+  'proj_cur>vlm': 'rl',
+  'proj_fut>vlm': 'rl',
+};
+function sidesFor(a,b){
+  const ov = SIDE_OVERRIDE[a.id+'>'+b.id];
+  if(ov) return [ov[0], ov[1]];
+  return pickSides(a,b);
+}
+
+function buildEdges(){
+  svg.setAttribute('width', 2600);
+  svg.setAttribute('height', 1300);
+  EDGES.forEach(([from,to,label,dashed])=>{
+    const a = nodeById[from], b = nodeById[to];
+    const casing = document.createElementNS('http://www.w3.org/2000/svg','path');
+    casing.setAttribute('class','casing');
+    elayer.appendChild(casing);
+    const p = document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('class','edge' + (dashed?' dashed':''));
+    p.setAttribute('marker-end','url(#arw)');
+    elayer.appendChild(p);
+    const lb = document.createElement('div');
+    lb.className = 'elabel';
+    lb.textContent = label;
+    if(!label) lb.style.display = 'none';
+    llayer.appendChild(lb);
+    edgeEls.push({a,b,p,casing,lb});
+  });
+  redrawEdges();
+}
+function redrawEdges(){
+  edgeEls.forEach(e=>{
+    const [sa,sb] = sidesFor(e.a,e.b);
+    const p1 = anchor(e.a,sa), p2 = anchor(e.b,sb);
+    const horiz = (sa==='r'||sa==='l');
+    const d = pathD(p1,p2,horiz);
+    e.p.setAttribute('d', d);
+    e.casing.setAttribute('d', d);
+    const m = bezMid(p1,p2,horiz);
+    if(horiz){ e.lb.style.left = m.x+'px'; e.lb.style.top = (m.y-16)+'px'; }
+    else     { e.lb.style.left = (m.x-18)+'px'; e.lb.style.top = m.y+'px'; }
+  });
+}
+function redrawNode(n){
+  n.el.style.left = n.x+'px';
+  n.el.style.top  = n.y+'px';
+  redrawEdges();
+}
+
+/* ===================== 交互 ===================== */
+/* 默认视野: 取自 2026-10-16 从浏览器本地存储恢复出的实际画面 */
+const DEFAULT_VIEW = {x:-120, y:120, k:0.62};
+let view = {x:0, y:0, k:1};
+function applyView(){
+  world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+  zoomtag.textContent = Math.round(view.k*100)+'%';
+  saveState();
+}
+function clampK(k){ return Math.max(0.2, Math.min(2.4, k)); }
+
+function onNodeDown(e, n){
+  if(e.button!==0) return;
+  e.stopPropagation();
+  n.el.setPointerCapture(e.pointerId);
+  const sx = e.clientX, sy = e.clientY, ox = n.x, oy = n.y;
+  let moved = 0;
+  n.el.classList.add('dragging');
+  const mv = ev=>{
+    const dx = (ev.clientX-sx)/view.k, dy = (ev.clientY-sy)/view.k;
+    moved = Math.max(moved, Math.abs(ev.clientX-sx)+Math.abs(ev.clientY-sy));
+    n.x = ox+dx; n.y = oy+dy;
+    redrawNode(n);
+  };
+  const up = ()=>{
+    n.el.classList.remove('dragging');
+    n.el.releasePointerCapture(e.pointerId);
+    n.el.removeEventListener('pointermove', mv);
+    n.el.removeEventListener('pointerup', up);
+    if(moved < 5) selectNode(n);
+    saveState();
+  };
+  n.el.addEventListener('pointermove', mv);
+  n.el.addEventListener('pointerup', up);
+}
+
+stage.addEventListener('pointerdown', e=>{
+  if(e.target.closest('.node')) return;
+  closePanel();
+  stage.classList.add('panning');
+  const sx = e.clientX, sy = e.clientY, ox = view.x, oy = view.y;
+  const mv = ev=>{ view.x = ox + (ev.clientX-sx); view.y = oy + (ev.clientY-sy); applyView(); };
+  const up = ()=>{
+    stage.classList.remove('panning');
+    window.removeEventListener('pointermove', mv);
+    window.removeEventListener('pointerup', up);
+  };
+  window.addEventListener('pointermove', mv);
+  window.addEventListener('pointerup', up);
+});
+
+stage.addEventListener('wheel', e=>{
+  e.preventDefault();
+  const r = stage.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const k2 = clampK(view.k * (e.deltaY<0 ? 1.12 : 0.89));
+  view.x = mx - (mx - view.x) * k2/view.k;
+  view.y = my - (my - view.y) * k2/view.k;
+  view.k = k2;
+  applyView();
+}, {passive:false});
+
+function highlight(id, on){
+  edgeEls.forEach(e=>{
+    const touch = (e.a.id===id || e.b.id===id);
+    if(on){
+      if(touch){ e.p.classList.add('hl'); e.p.classList.remove('dim'); e.p.setAttribute('marker-end','url(#arw-hl)'); }
+      else e.p.classList.add('dim');
+      if(touch && e.lb.textContent) e.lb.style.opacity = 1;
+    }else{
+      e.p.classList.remove('hl','dim');
+      e.p.setAttribute('marker-end','url(#arw)');
+      e.lb.style.opacity = '';
+    }
+  });
+  NODES.forEach(n=>{
+    if(!on) { n.el.classList.remove('dim'); return; }
+    const touch = edgeEls.some(e=>(e.a.id===id||e.b.id===id) && (e.a.id===n.id||e.b.id===n.id));
+    n.el.classList.toggle('dim', !touch && n.id!==id);
+  });
+}
+
+function selectNode(n){
+  NODES.forEach(m=>m.el.classList.remove('selected'));
+  n.el.classList.add('selected');
+  selected = n;
+  const br = BR[n.br];
+  const ins = [], outs = [];
+  EDGES.forEach(([f,t,l])=>{ if(t===n.id) ins.push(nodeById[f].t); if(f===n.id) outs.push(nodeById[t].t); });
+  panelBody.innerHTML =
+    `<h2>${n.t}</h2>` +
+    (n.s?`<div class="psub">${n.s}</div>`:'') +
+    `<span class="ptag" style="background:${br.bg};color:${br.c}">${br.n}${n.frozen?' · frozen':''}</span>` +
+    (n.shapes?`<h3>张量形状</h3><div class="pshapes">${n.shapes.map(s=>`<span class="shape ${shapeClass(n)}">${s}</span>`).join('')}</div>`:'') +
+    (n.detail?`<h3>说明</h3><div class="pbody">${n.detail}</div>`:'') +
+    (n.note?`<h3>要点</h3><div class="pbody">${n.note}</div>`:'') +
+    (ins.length?`<h3>输入来自</h3><div class="pconn">${ins.map(x=>`<b>·</b> ${x}`).join('<br>')}</div>`:'') +
+    (outs.length?`<h3>输出到</h3><div class="pconn">${outs.map(x=>`<b>·</b> ${x}`).join('<br>')}</div>`:'') +
+    (n.code?`<h3>源码位置</h3><div class="pcode">${n.code}</div>`:'');
+  panel.classList.add('open');
+}
+function closePanel(){ panel.classList.remove('open'); NODES.forEach(m=>m.el.classList.remove('selected')); selected=null; }
+document.getElementById('panel-close').addEventListener('click', closePanel);
+
+/* 工具按钮 */
+function fit(){
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  NODES.forEach(n=>{ x0=Math.min(x0,n.x); y0=Math.min(y0,n.y); x1=Math.max(x1,n.x+n.w); y1=Math.max(y1,n.y+n.h); });
+  const pad = 48;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const k = clampK(Math.min((sw-pad*2)/(x1-x0), (sh-pad*2)/(y1-y0)));
+  view.k = k;
+  view.x = (sw - (x1-x0)*k)/2 - x0*k;
+  view.y = (sh - (y1-y0)*k)/2 - y0*k;
+  applyView();
+}
+document.getElementById('btn-fit').addEventListener('click', fit);
+document.getElementById('btn-reset').addEventListener('click', ()=>{
+  localStorage.removeItem(LS_KEY);
+  NODES.forEach(n=>{ n.x=n.px; n.y=n.py; });
+  NODES.forEach(n=>{ n.x=n.px; n.y=n.py; redrawNode(n); });
+  fit();
+});
+let showLabels = true;
+const btnLabels = document.getElementById('btn-labels');
+btnLabels.addEventListener('click', ()=>{
+  showLabels = !showLabels;
+  btnLabels.classList.toggle('on', showLabels);
+  btnLabels.textContent = showLabels ? '边标签: 开' : '边标签: 关';
+  edgeEls.forEach(ed=>{ ed.lb.classList.toggle('hide', !showLabels); });
+});
+document.getElementById('btn-help').addEventListener('click', ()=>{
+  panelBody.innerHTML =
+    `<h2>使用说明</h2>
+     <div class="pbody" style="line-height:2">
+     <b>拖动节点</b>:按住节点拖动,自动重排连线。<br>
+     <b>平移画布</b>:在空白处按住拖动。<br>
+     <b>缩放</b>:滚轮(以鼠标位置为中心)。<br>
+     <b>查看详情</b>:单击任意节点,右侧显示张量形状、输入输出连接与源码位置。<br>
+     <b>高亮链路</b>:鼠标悬停节点,相关连边加粗、其余淡出。<br>
+     <b>重置布局</b>:恢复初始排版并清除本地记录。<br><br>
+     <b>导出布局</b>:把当前节点坐标+视野下载成 <code>pear-flow-layout.json</code>。<br>
+     <b>导入布局</b>:选择之前导出的 JSON,一键还原(换端口、换电脑、换浏览器都有效)。<br><br>
+     <b>实线</b> = 数据流;<b>虚线</b> = 参数/查询引用(如 E 参数库作为投影头输出侧 queries R)。<br>
+     <b>虚线框</b> = frozen 权重(不参与训练、不参与提交)。<br><br>
+     <b>持久化说明</b>:拖动结果自动存在浏览器 localStorage(键 <code>pear-flow-v1</code>),关机重启不丢;<br>
+     但它按「网页来源」隔离 —— 若下次是<b>不同端口的内置预览</b>打开,读不到旧记录,会回到初始排版。<br>
+     想彻底不受端口影响,就用<b>导出布局</b>存一份 JSON。
+     </div>`;
+  panel.classList.add('open');
+});
+
+/* 导出 / 导入布局: 不依赖浏览器本地记录, 换端口/换电脑也能恢复 */
+function exportLayout(){
+  const pos = {};
+  NODES.forEach(n=>{ pos[n.id] = [Math.round(n.x), Math.round(n.y)]; });
+  const data = { key: LS_KEY, savedAt: new Date().toISOString(), pos, view };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'pear-flow-layout.json';
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function applyLayout(st){
+  if(st.pos) NODES.forEach(n=>{ if(st.pos[n.id]){ n.px = n.x; n.py = n.y; n.x = st.pos[n.id][0]; n.y = st.pos[n.id][1]; } });
+  if(st.view) view = st.view;
+  NODES.forEach(redrawNode);
+  applyView();
+  saveState();
+}
+function importLayout(file){
+  const fr = new FileReader();
+  fr.onload = ()=>{
+    try{
+      const st = JSON.parse(fr.result);
+      if(!st.pos) throw new Error('缺少 pos 字段');
+      applyLayout(st);
+      alert('布局已导入并保存到本地浏览器。');
+    }catch(err){ alert('导入失败:' + err.message); }
+  };
+  fr.readAsText(file);
+}
+document.getElementById('btn-export').addEventListener('click', exportLayout);
+const importInput = document.getElementById('import-file');
+document.getElementById('btn-import').addEventListener('click', ()=> importInput.click());
+importInput.addEventListener('change', ()=>{ if(importInput.files[0]) importLayout(importInput.files[0]); importInput.value=''; });
+
+/* 持久化 */
+function saveState(){
+  try{
+    const pos = {};
+    NODES.forEach(n=>{ pos[n.id] = [Math.round(n.x), Math.round(n.y)]; });
+    localStorage.setItem(LS_KEY, JSON.stringify({pos, view}));
+  }catch(e){}
+}
+function loadState(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw) return false;
+    const st = JSON.parse(raw);
+    if(st.pos) NODES.forEach(n=>{ if(st.pos[n.id]){ n.px = n.x; n.py = n.y; n.x = st.pos[n.id][0]; n.y = st.pos[n.id][1]; } });
+    if(st.view) view = st.view;
+    return true;
+  }catch(e){ return false; }
+}
+
+/* 启动 */
+NODES.forEach(n=>{ n.px = n.x; n.py = n.y; });
+buildNodes();
+buildEdges();
+const restored = false; /* 发布版：固定展示作者布局 */
+NODES.forEach(redrawNode);
+if(!restored) view = Object.assign({}, DEFAULT_VIEW);
+applyView();
+window.addEventListener('resize', ()=>{ /* 保持视图,仅防溢出 */ });
+</script>
+</body>
+</html>
