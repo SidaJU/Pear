@@ -493,10 +493,10 @@ log_softmax(z)[3021] = z[3021] − log(sum_exp)
           <tr><th>2 / 103 "放进蓝色碗"</th><td>0.00</td><td>0.00</td><td>-0.10</td><td class="target-cell">2.10</td><td>0.20</td><td>0.10</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1.20</td><td>0.20</td><td>0.80</td></tr>
           <tr><th>3 / 1001 "&lt;think&gt;"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.10</td><td class="target-cell">1.90</td><td>0.70</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.30</td><td>1.10</td><td>0.20</td></tr>
           <tr><th>4 / 701 "Red"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.10</td><td class="target-cell">2.30</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.60</td><td>0.40</td><td>0.10</td></tr>
-          <tr><th>5 / 405 "block"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.20</td><td>0.10</td><td>0.30</td><td class="target-cell">2.60</td><td>0.00</td><td>0.00</td><td>1.55</td><td>0.80</td><td>0.10</td></tr>
-          <tr><th>6 / 1542 "\"arm\""</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1.30</td><td class="target-cell">2.20</td><td>0.90</td><td>0.40</td><td>0.20</td><td>0.00</td></tr>
-          <tr><th>7 / 3021 "0.12"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.30</td><td>0.10</td><td class="target-cell">2.40</td><td>0.60</td><td>0.20</td><td>0.00</td></tr>
-          <tr><th>8 / 771 "\"gripper\""</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.50</td><td class="target-cell">3.00</td><td>1.00</td><td>0.10</td></tr>
+          <tr><th>5 / 405 "block"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.20</td><td>0.10</td><td class="target-cell">2.60</td><td>0.00</td><td>0.00</td><td>1.55</td><td>0.80</td><td>0.10</td><td>0.00</td></tr>
+          <tr><th>6 / 1542 "\"arm\""</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>1.30</td><td class="target-cell">2.20</td><td>0.90</td><td>0.40</td><td>0.20</td><td>0.00</td><td>0.00</td></tr>
+          <tr><th>7 / 3021 "0.12"</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.30</td><td>0.10</td><td class="target-cell">2.40</td><td>0.60</td><td>0.20</td><td>0.00</td><td>0.00</td></tr>
+          <tr><th>8 / 771 "\"gripper\""</th><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.00</td><td>0.50</td><td class="target-cell">3.00</td><td>1.00</td><td>0.10</td><td>0.00</td></tr>
         </tbody>
       </table>
     </div>
@@ -505,6 +505,123 @@ log_softmax(z)[3021] = z[3021] − log(sum_exp)
       绿色格子是这一行真正要预测的目标 token。比如第 5 行看到 <code>block</code> 后，目标是把下一个 token 预测成 <code>"arm"</code>，所以取 <code>logits[0,5,1542]=2.60</code>。
       对整行做 softmax，会得到一个 13 维 toy 概率分布；取目标 token 那一维再取 log，就是 <code>logπ</code>。
     </p>
+
+    <h3 style="margin-top:18px;margin-bottom:6px;">怎么读这张表：三个维度、一个格子、第 5 行</h3>
+
+    <div class="key">
+      <b>表的三个维度：<code>[B=1, T=9, V=13]</code></b><br />
+      <b>B=1</b>：只有一条样本；真实训练一批有多条，就是 <code>B&gt;1</code>。<br />
+      <b>T=9</b>：喂给 trainer 的 <code>input_ids</code> 有 9 个 token：<br />
+      <code>[101, 102, 103, 1001, 701, 405, 1542, 3021, 771]</code><br />
+      即 3 个 prompt token + 6 个 response token（response 最后的 <code>&lt;eos&gt;</code> 只当标签，不放进输入）。<br />
+      <b>V=13</b>：toy 词表只有 13 个候选 token；真实 Qwen 词表十几万，页面放不下，所以缩成 13。
+    </div>
+
+    <p class="note">
+      <b>行：</b>位置 <code>t</code>，行头写的“当前输入 token”不是“只看这一个 token”，而是模型已经读到它以及它前面的全部上下文（causal mask 保证看不到未来）。<br />
+      <b>列：</b>13 个可能的“下一个 token”，表头是 token id 和它解码后的字符串。<br />
+      <b>格子：</b>原始分数 logit，不是概率，可以为负，比如 <code>-0.20</code>；一整行 softmax 之后才是概率分布。
+    </p>
+
+    <div class="key" style="border-left-color:var(--coral)">
+      <b>最容易搞错的一点：这 13 个数加起来不是 1，因为它们不是概率。</b><br />
+      概率要这样来：<code>p_v = exp(z_v) / Σ_u exp(z_u)</code>。
+      exp 把负数也变成正数，再除以所有 exp 之和做归一化，得到 13 个和为 1 的概率。
+      所以“被缩放”这个直觉是对的，但不是简单除以总和，而是<b>先取指数、再除以指数和</b>。
+    </div>
+
+    <p class="note" style="margin-top:10px">
+      teacher forcing 的对齐关系（“输入当前 token，预测下一个 token”）：
+    </p>
+    <table>
+      <thead><tr><th>行 t</th><th>已读到的输入 token</th><th>要预测的 target</th><th>目标 logit</th></tr></thead>
+      <tbody>
+        <tr><th>0</th><td><code>101 "任务:"</code></td><td>prompt，不算 loss</td><td>—</td></tr>
+        <tr><th>1</th><td><code>102 "把红色方块"</code></td><td>prompt，不算 loss</td><td>—</td></tr>
+        <tr><th>2</th><td><code>103 "放进蓝色碗"</code></td><td><code>1001 &lt;think&gt;</code></td><td>2.10</td></tr>
+        <tr><th>3</th><td><code>1001 &lt;think&gt;</code></td><td><code>701 Red</code></td><td>1.90</td></tr>
+        <tr><th>4</th><td><code>701 Red</code></td><td><code>405 block</code></td><td>2.30</td></tr>
+        <tr><th>5</th><td><code>405 block</code></td><td><code>1542 "\"arm\""</code></td><td>2.60</td></tr>
+        <tr><th>6</th><td><code>1542 "\"arm\""</code></td><td><code>3021 "0.12"</code></td><td>2.20</td></tr>
+        <tr><th>7</th><td><code>3021 "0.12"</code></td><td><code>771 "\"gripper\""</code></td><td>2.40</td></tr>
+        <tr><th>8</th><td><code>771 "\"gripper\""</code></td><td><code>2 &lt;eos&gt;</code></td><td>3.00</td></tr>
+      </tbody>
+    </table>
+
+    <h3 style="margin-top:16px;margin-bottom:6px;">第 5 行逐格看懂</h3>
+    <p class="note">
+      行头 <code>5 / 405 "block"</code> 表示模型已经读完
+      <code>任务: 把红色方块 放进蓝色碗 &lt;think&gt; Red block</code>，要预测下一个 token。
+      这一行（修正后）13 个 logits 按表头列顺序是：
+    </p>
+    <div class="formula">列:   101    102    103    1001   701   405   1542   3021   771   2     88    210    7
+logit:  0.00   0.00   0.00   0.00  0.20  0.10   2.60   0.00  0.00  1.55  0.80   0.10   0.00
+                                                  ↑
+                                          目标 "arm" = token 1542</div>
+    <p class="note">
+      也就是说 <code>2.60</code> 在 <b>1542 <code>"arm"</code></b> 列，<code>3021 "0.12"</code> 列是 <code>0.00</code>。
+      你之前看到的 <code>0.30</code> 和“2.60 落在 3021 列”，是这张表原来多插了一格造成的错位，已经修正。
+      同一行里 <code>1.55</code> 是 <code>&lt;eos&gt;</code>，<code>0.80</code> 是 <code>JSON</code>。
+    </p>
+
+    <div class="formula">softmax 分母 = Σ exp(z)
+             = 7×1 + exp(0.20) + exp(0.10) + exp(2.60) + exp(1.55) + exp(0.80) + exp(0.10)
+             ≈ 30.8325
+
+p(1542)    = exp(2.60) / 30.8325 ≈ 13.4637 / 30.8325 ≈ 0.437
+logπ(1542) = 2.60 − log(30.8325) ≈ 2.60 − 3.4286 ≈ −0.829</div>
+
+    <div class="key">
+      <b>和前面“只留 3 个候选”例子的数字为什么不一样？</b><br />
+      前面第 2 步为了手算只保留 <code>3021 / 1542 / 771</code>，分母是 <code>15.154</code>，算出 <code>−0.519</code>。
+      这里是完整 13 个候选，分母是 <code>30.8325</code>，所以是 <code>−0.829</code>。真实训练用整个词表，分母还会更大。
+      两者都叫 <code>logπ(y_t)</code>，只是候选集大小不同。同样算第 6 行，完整 13 候选下 <code>logπ(3021) ≈ −1.053</code>。
+    </div>
+
+    <h3 style="margin-top:18px;margin-bottom:6px;">用第 5 行这个例子算 sc_t</h3>
+    <div class="key">
+      <b><code>sc_t</code> 是 Score Centering 修正项。</b><br />
+      它比较同一位置的两份分布：sampler（vLLM）在 top-k 上的 <code>q</code>，和 trainer 在<b>同一批 token id</b> 上重算的 <code>p</code>。<br />
+      公式上 <code>loss_t = −A·(logπ(y_t) − sc_t)</code>；当 <code>q = p</code> 时 <code>sc_t ≈ 0</code>。
+    </div>
+
+    <p class="note">
+      第 2 节里 vLLM 在这个位置返回的 top-4 是 <code>[1542, 88, 210, 7]</code>，logprob 是
+      <code>[−0.868, −1.715, −2.207, −2.659]</code>。trainer 在同一批 id 上的概率，就直接取上面第 5 行的 logits：
+      <code>1542=2.60</code>、<code>88=0.80</code>、<code>210=0.10</code>、<code>7=0.00</code>，并用同一个分母 <code>30.8325</code>。
+      代码对应：<code>pear/configs/training.yaml:78</code>（<code>topk_log_probs=32</code>）、
+      <code>pear/agent_loop/agent_loop.py:219-225</code>、<code>pear/trainer/engine.py:117-135</code>、
+      <code>3rdparty/verl/patches/0011-...patch:1812-1822</code>。
+    </p>
+
+    <div class="formula">q = exp(top-4 logprobs) = [0.4198, 0.1800, 0.1100, 0.0700]   Σq ≈ 0.7798
+
+trainer p（取第 5 行 logits / 分母 30.8325）
+  p(1542) = exp(2.60) / 30.8325 ≈ 0.4367
+  p(88)   = exp(0.80) / 30.8325 ≈ 0.0722
+  p(210)  = exp(0.10) / 30.8325 ≈ 0.0358
+  p(7)    = exp(0.00) / 30.8325 ≈ 0.0324
+  Σp ≈ 0.5771
+
+rho   = (1 − Σq) / (1 − Σp) ≈ (1−0.7798)/(1−0.5771) ≈ 0.5207
+alpha = rho（本例无 IS 权重）
+
+残差 q − alpha·p ≈ [0.1924, 0.1424, 0.0914, 0.0531]
+log p            ≈ [−0.8286, −2.6286, −3.3286, −3.4286]
+
+sc = Σ (q − alpha·p)·log p
+   ≈ 0.1924×(−0.8286) + 0.1424×(−2.6286)
+   + 0.0914×(−3.3286) + 0.0531×(−3.4286)
+   ≈ −1.020
+    </div>
+
+    <div class="key" style="margin-top:10px">
+      <b>怎么读这个结果：</b>
+      <code>sc_t</code> 是“sampler 的 head 分布 <code>q</code> 减掉 trainer 在同一 head 上的分布 <code>p</code>”之后，对 <code>log p</code> 的加权和；
+      括号里 stop-gradient，梯度只通过 <code>log p</code> 走。它依赖的是<b>整个 head 上两份分布的差异</b>，不是只依赖被采样到的那个 token。
+      上面第 5 节 loss 表里的 <code>sc（示意）</code> 列是为了让 loss 算术简单直接给的 illustrative 小数；这里用同一行 toy logits 真算，得到 <code>≈ −1.02</code>。
+      量级不同是因为 toy 词表只有 13 个候选，而且 trainer 的 head 质量 <code>Σp≈0.577</code> 明显小于 sampler 的 <code>Σq≈0.780</code>。真实 PEAR 用 <code>topk_log_probs=32</code>，公式完全一样。
+    </div>
   </div>
 
   <div class="card">
